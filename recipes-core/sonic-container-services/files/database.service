@@ -1,0 +1,19 @@
+[Unit]
+Description=SONiC database container service
+Requires=docker.service
+After=docker.service
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/database.sh start
+ExecStart=/usr/bin/database.sh wait
+ExecStop=/usr/bin/database.sh stop
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=120
+OOMScoreAdjust=-800
+
+[Install]
+WantedBy=multi-user.target

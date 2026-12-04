@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.bb text eol=lf
+*.bbappend text eol=lf
+*.inc text eol=lf
+*.cfg text eol=lf
+*.scc text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.deb binary

@@ -1,0 +1,4 @@
+define KFEATURE_DESCRIPTION "SONiC L2 bridge and VXLAN support"
+define KFEATURE_COMPATIBILITY all
+
+kconf hardware sonic-l2-overlay.cfg

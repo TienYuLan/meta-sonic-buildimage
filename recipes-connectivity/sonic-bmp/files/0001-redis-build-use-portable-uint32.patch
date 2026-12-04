@@ -1,0 +1,14 @@
+From: Tien-Yu Lan <tienyu0903@gmail.com>
+Subject: [PATCH] openbmp: use uint32_t for YAML ASN conversion
+
+The Redis-enabled build compiles this code path; use the global uint32_t type
+that is already provided by the source headers instead of std::uint32_t, which
+is not declared in this translation unit.
+
+Upstream-Status: Pending
+
+--- a/Server/src/Config.cpp
++++ b/Server/src/Config.cpp
+@@ -733 +733 @@
+-                                    uint32_t asn = cur_node["asn"][i].as<std::uint32_t>();
++                                    uint32_t asn = cur_node["asn"][i].as<uint32_t>();

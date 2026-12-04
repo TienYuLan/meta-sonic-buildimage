@@ -1,0 +1,47 @@
+From: Tien-Yu Lan <tienyu0903@gmail.com>
+Subject: [PATCH] j2cli: replace removed imp module with importlib
+
+Python 3.12 removed the imp module, so `j2` fails at import time with
+"ModuleNotFoundError: No module named 'imp'". Load --filters/--tests/
+--customize files through importlib.machinery.SourceFileLoader, which is
+what imp.load_source did.
+
+Upstream-Status: Inappropriate [j2cli is unmaintained]
+
+--- a/j2cli/cli.py	2026-10-14 19:36:19.727242767 +0800
++++ b/j2cli/cli.py	2026-10-14 19:36:19.771242147 +0800
+@@ -5,7 +5,15 @@
+ import jinja2.loaders
+ from . import __version__
+ 
+-import imp, inspect
++import importlib.machinery, importlib.util, inspect
++
++
++def _load_source(name, path):
++    loader = importlib.machinery.SourceFileLoader(name, path)
++    spec = importlib.util.spec_from_loader(name, loader)
++    module = importlib.util.module_from_spec(spec)
++    loader.exec_module(module)
++    return module
+ 
+ from .context import read_context_data, FORMATS
+ from .extras import filters
+@@ -70,7 +78,7 @@
+         self.register_tests(self._import_functions(filename))
+ 
+     def _import_functions(self, filename):
+-        m = imp.load_source('imported-funcs', filename)
++        m = _load_source('imported-funcs', filename)
+         return dict((name, func) for name, func in inspect.getmembers(m) if inspect.isfunction(func))
+ 
+     def render(self, template_path, context):
+@@ -150,7 +158,7 @@
+     # Customization
+     if args.customize is not None:
+         customize = CustomizationModule(
+-            imp.load_source('customize-module', args.customize)
++            _load_source('customize-module', args.customize)
+         )
+     else:
+         customize = CustomizationModule(None)

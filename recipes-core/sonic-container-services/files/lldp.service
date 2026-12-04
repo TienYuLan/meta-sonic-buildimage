@@ -1,0 +1,20 @@
+[Unit]
+Description=SONiC lldp container service
+Wants=database.service
+After=database.service swss.service
+PartOf=database.service
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/lldp.sh start
+ExecStart=/usr/bin/lldp.sh wait
+ExecStop=/usr/bin/lldp.sh stop
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=900
+OOMScoreAdjust=-400
+
+[Install]
+WantedBy=multi-user.target

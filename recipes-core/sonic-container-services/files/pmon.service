@@ -1,0 +1,20 @@
+[Unit]
+Description=Platform monitor container service
+Requires=database.service config-setup.service
+After=database.service config-setup.service
+BindsTo=sonic.target
+After=sonic.target
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/pmon.sh start
+ExecStart=/usr/bin/pmon.sh wait
+ExecStop=/usr/bin/pmon.sh stop
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=900
+
+[Install]
+WantedBy=sonic.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=SONiC swss container service
+Wants=database.service
+After=database.service
+Requires=copp-config.service
+After=copp-config.service
+PartOf=database.service
+
+StartLimitIntervalSec=120
+StartLimitBurst=3
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/swss.sh start
+ExecStart=/usr/bin/swss.sh wait
+ExecStop=/usr/bin/swss.sh stop
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=120
+OOMScoreAdjust=-700
+
+[Install]
+WantedBy=multi-user.target

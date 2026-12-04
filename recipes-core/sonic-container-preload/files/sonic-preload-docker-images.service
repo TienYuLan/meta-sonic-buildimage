@@ -1,0 +1,16 @@
+[Unit]
+Description=Preload SONiC Docker images into local docker engine
+Requires=docker.service
+After=docker.service
+Before=database.service swss.service syncd.service
+ConditionPathExists=/usr/share/sonic/images/load_images.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/sonic/images/load_images.sh --critical
+RemainAfterExit=yes
+TimeoutStartSec=600
+OOMScoreAdjust=-500
+
+[Install]
+WantedBy=multi-user.target

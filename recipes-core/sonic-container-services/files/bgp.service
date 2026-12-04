@@ -1,0 +1,21 @@
+[Unit]
+Description=SONiC BGP container service
+Requires=database.service
+Wants=swss.service
+After=database.service swss.service
+PartOf=database.service
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/bgp.sh start
+ExecStart=/usr/bin/bgp.sh wait
+ExecStop=/usr/bin/bgp.sh stop
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=900
+OOMScoreAdjust=-200
+
+[Install]
+WantedBy=multi-user.target

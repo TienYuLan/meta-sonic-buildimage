@@ -1,0 +1,50 @@
+{
+    "database": {
+        "repository": "docker-database",
+        "description": "SONiC database package",
+        "default-reference": "latest",
+        "installed-version": "1.0.0",
+        "built-in": true,
+        "installed": true
+    },
+    "swss": {
+        "repository": "docker-orchagent",
+        "description": "SONiC swss package",
+        "default-reference": "latest",
+        "installed-version": "1.0.0",
+        "built-in": true,
+        "installed": true
+    },
+    "syncd": {
+        "repository": "docker-syncd-mrvl-prestera",
+        "description": "SONiC syncd package",
+        "default-reference": "latest",
+        "installed-version": "1.0.0",
+        "built-in": true,
+        "installed": true
+    },
+    "teamd": {
+        "repository": "docker-teamd",
+        "description": "SONiC teamd package",
+        "default-reference": "latest",
+        "installed-version": "1.0.0",
+        "built-in": true,
+        "installed": true
+    },
+    "lldp": {
+        "repository": "docker-lldp",
+        "description": "SONiC lldp package",
+        "default-reference": "latest",
+        "installed-version": "1.0.0",
+        "built-in": true,
+        "installed": true
+    },
+    "sysmgr": {
+        "repository": "docker-sysmgr",
+        "description": "SONiC sysmgr package",
+        "default-reference": "latest",
+        "installed-version": "1.0.0",
+        "built-in": true,
+        "installed": true
+    }
+}

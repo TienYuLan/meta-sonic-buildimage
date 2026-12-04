@@ -1,0 +1,18 @@
+[Unit]
+Description=Preload low-priority SONiC Docker images into local docker engine
+Requires=docker.service sonic-preload-docker-images.service
+After=docker.service sonic-preload-docker-images.service database.service swss.service syncd.service
+ConditionPathExists=/usr/share/sonic/images/load_images.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/sonic/images/load_images.sh --deferred
+RemainAfterExit=yes
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+TimeoutStartSec=1800
+OOMScoreAdjust=200
+
+[Install]
+WantedBy=multi-user.target

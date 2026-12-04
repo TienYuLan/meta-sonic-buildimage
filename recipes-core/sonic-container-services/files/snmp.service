@@ -1,0 +1,20 @@
+[Unit]
+Description=SONiC snmp container service
+Wants=database.service swss.service
+After=database.service swss.service syncd.service
+PartOf=database.service
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/snmp.sh start
+ExecStart=/usr/bin/snmp.sh wait
+ExecStop=/usr/bin/snmp.sh stop
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=900
+OOMScoreAdjust=-200
+
+[Install]
+WantedBy=multi-user.target

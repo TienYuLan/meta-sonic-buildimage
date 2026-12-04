@@ -1,0 +1,12 @@
+# SONiC creates and configures these netdevs itself (SAI TAP ports, teamd,
+# intfmgrd, vlanmgrd, vrfmgrd); upstream SONiC does not run systemd-networkd.
+# A catch-all network file such as poky's 80-wired.network (systemd-conf)
+# matches every Type=ether link, which includes TAP, team, dummy and VRF
+# devices. On a matched link networkd starts DHCP, unsets its bridge/team
+# master, and on each (re)configure removes addresses and routes it did not
+# add (for example the Loopback0 IP and BGP routes).
+[Match]
+Name=Ethernet* PortChannel* Vlan* Bridge dummy Loopback* Vrf*
+
+[Link]
+Unmanaged=yes

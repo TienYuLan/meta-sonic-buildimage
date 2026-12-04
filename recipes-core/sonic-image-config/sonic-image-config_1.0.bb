@@ -1,0 +1,156 @@
+SUMMARY = "SONiC host image configuration services"
+DESCRIPTION = "Host oneshot services and helper scripts from upstream files/image_config and files/build_templates, installed to the upstream paths. Units listed in generated_services.conf start at boot; the others are installed but not enabled."
+LICENSE = "Apache-2.0"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/Apache-2.0;md5=89aea4e17d99a7cacdbeed46a0096b10"
+
+inherit systemd sonic-upstream
+
+FILESEXTRAPATHS:prepend := "${SONIC_UPSTREAM_DIR}/files/image_config/:${SONIC_UPSTREAM_DIR}/files/build_templates/:"
+
+SRC_URI = " \
+    file://hostname/hostname-config.service \
+    file://hostname/hostname-config.sh \
+    file://bannerconfig/banner-config.service \
+    file://bannerconfig/banner-config.sh \
+    file://cli_sessions/serial-config.service \
+    file://cli_sessions/serial-config.sh \
+    file://cli_sessions/tmout-env.sh.j2 \
+    file://cli_sessions/sysrq-sysctl.conf.j2 \
+    file://warmboot-finalizer/warmboot-finalizer.service \
+    file://warmboot-finalizer/finalize-warmboot.sh \
+    file://logrotate/logrotate-config.service \
+    file://logrotate/logrotate-config.sh \
+    file://logrotate/rsyslog.j2 \
+    file://logrotate/on_demand_archived_log_clean_up.j2 \
+    file://logrotate/logrotateOverride.conf \
+    file://logrotate/timerOverride.conf \
+    file://rsyslog/rsyslog-config.service \
+    file://rsyslog/rsyslog-config.sh \
+    file://rsyslog/rsyslog.conf.j2 \
+    file://rsyslog/rsyslog-container.conf.j2 \
+    file://pcie-check/pcie-check.service \
+    file://pcie-check/pcie-check.sh \
+    file://system-health/system-health.service \
+    file://interfaces/interfaces-config.service \
+    file://interfaces/interfaces-config.sh \
+    file://resolv-config/resolv-config.service \
+    file://resolv-config/resolv-config.sh \
+    file://resolv-config/resolv.conf.j2 \
+    file://backend_acl/backend-acl.service \
+    file://watchdog-control/watchdog-control.service \
+    file://watchdog-control/watchdog-control.sh \
+    file://tacacs-config.service \
+    file://tacacs-config.timer \
+"
+
+S = "${WORKDIR}"
+
+SYSTEMD_SERVICE:${PN} = "hostname-config.service banner-config.service serial-config.service warmboot-finalizer.service logrotate-config.service rsyslog-config.service pcie-check.service system-health.service interfaces-config.service resolv-config.service backend-acl.service watchdog-control.service tacacs-config.service tacacs-config.timer"
+# Enablement is owned by systemd-sonic-generator via generated_services.conf.
+SYSTEMD_AUTO_ENABLE:${PN} = "disable"
+
+RDEPENDS:${PN} += "bash sonic-config-engine sonic-db-cli"
+# Host packages upstream build_debian.sh installs for these configs: logrotate
+# runs the rotation that logrotate-config prepares, and auditd consumes audit
+# records (journald enables kernel auditing; without auditd the kernel prints
+# every record to the console).
+RDEPENDS:${PN} += "logrotate auditd"
+
+do_install() {
+    install -d ${D}${systemd_system_unitdir}
+    install -d ${D}${bindir}
+    install -d ${D}${prefix}/local/bin
+    install -d ${D}${datadir}/sonic/templates
+
+    install -m 0644 ${WORKDIR}/hostname/hostname-config.service \
+                    ${WORKDIR}/bannerconfig/banner-config.service \
+                    ${WORKDIR}/cli_sessions/serial-config.service \
+                    ${WORKDIR}/warmboot-finalizer/warmboot-finalizer.service \
+                    ${WORKDIR}/logrotate/logrotate-config.service \
+                    ${WORKDIR}/rsyslog/rsyslog-config.service \
+                    ${WORKDIR}/pcie-check/pcie-check.service \
+                    ${WORKDIR}/system-health/system-health.service \
+                    ${WORKDIR}/interfaces/interfaces-config.service \
+                    ${WORKDIR}/resolv-config/resolv-config.service \
+                    ${WORKDIR}/backend_acl/backend-acl.service \
+                    ${WORKDIR}/watchdog-control/watchdog-control.service \
+                    ${WORKDIR}/tacacs-config.service \
+                    ${WORKDIR}/tacacs-config.timer \
+                    ${D}${systemd_system_unitdir}/
+
+    install -m 0755 ${WORKDIR}/hostname/hostname-config.sh \
+                    ${WORKDIR}/bannerconfig/banner-config.sh \
+                    ${WORKDIR}/cli_sessions/serial-config.sh \
+                    ${WORKDIR}/logrotate/logrotate-config.sh \
+                    ${WORKDIR}/rsyslog/rsyslog-config.sh \
+                    ${WORKDIR}/pcie-check/pcie-check.sh \
+                    ${WORKDIR}/interfaces/interfaces-config.sh \
+                    ${WORKDIR}/resolv-config/resolv-config.sh \
+                    ${D}${bindir}/
+    install -m 0755 ${WORKDIR}/warmboot-finalizer/finalize-warmboot.sh \
+                    ${WORKDIR}/watchdog-control/watchdog-control.sh \
+                    ${D}${prefix}/local/bin/
+
+    install -m 0644 ${WORKDIR}/cli_sessions/tmout-env.sh.j2 \
+                    ${WORKDIR}/cli_sessions/sysrq-sysctl.conf.j2 \
+                    ${WORKDIR}/rsyslog/rsyslog.conf.j2 \
+                    ${WORKDIR}/rsyslog/rsyslog-container.conf.j2 \
+                    ${WORKDIR}/logrotate/rsyslog.j2 \
+                    ${WORKDIR}/logrotate/on_demand_archived_log_clean_up.j2 \
+                    ${WORKDIR}/resolv-config/resolv.conf.j2 \
+                    ${D}${datadir}/sonic/templates/
+
+    # Upstream sonic_debian_extension.j2 / build_debian.sh logrotate setup.
+    install -d ${D}${sysconfdir}/systemd/system/logrotate.timer.d \
+               ${D}${sysconfdir}/systemd/system/logrotate.service.d \
+               ${D}${sysconfdir}/tmpfiles.d
+    install -m 0644 ${WORKDIR}/logrotate/timerOverride.conf \
+                    ${D}${sysconfdir}/systemd/system/logrotate.timer.d/
+    install -m 0644 ${WORKDIR}/logrotate/logrotateOverride.conf \
+                    ${D}${sysconfdir}/systemd/system/logrotate.service.d/
+    printf 'd\t/dev/shm/logrotate/ 0755 root root\n' \
+        > ${D}${sysconfdir}/tmpfiles.d/tmpfs-logrotate.conf
+
+    # Upstream build_debian.sh auditd log directory drop-in.
+    install -d ${D}${sysconfdir}/systemd/system/auditd.service.d
+    printf '[Service]\nLogsDirectory=audit\nLogsDirectoryMode=0750\n' \
+        > ${D}${sysconfdir}/systemd/system/auditd.service.d/log-directory.conf
+}
+
+FILES:${PN} += " \
+    ${systemd_system_unitdir}/hostname-config.service \
+    ${systemd_system_unitdir}/banner-config.service \
+    ${systemd_system_unitdir}/serial-config.service \
+    ${systemd_system_unitdir}/warmboot-finalizer.service \
+    ${systemd_system_unitdir}/logrotate-config.service \
+    ${systemd_system_unitdir}/rsyslog-config.service \
+    ${systemd_system_unitdir}/pcie-check.service \
+    ${systemd_system_unitdir}/system-health.service \
+    ${systemd_system_unitdir}/interfaces-config.service \
+    ${systemd_system_unitdir}/resolv-config.service \
+    ${systemd_system_unitdir}/backend-acl.service \
+    ${systemd_system_unitdir}/watchdog-control.service \
+    ${systemd_system_unitdir}/tacacs-config.service \
+    ${systemd_system_unitdir}/tacacs-config.timer \
+    ${bindir}/hostname-config.sh \
+    ${bindir}/banner-config.sh \
+    ${bindir}/serial-config.sh \
+    ${bindir}/logrotate-config.sh \
+    ${bindir}/rsyslog-config.sh \
+    ${bindir}/pcie-check.sh \
+    ${bindir}/interfaces-config.sh \
+    ${bindir}/resolv-config.sh \
+    ${prefix}/local/bin/finalize-warmboot.sh \
+    ${prefix}/local/bin/watchdog-control.sh \
+    ${datadir}/sonic/templates/tmout-env.sh.j2 \
+    ${datadir}/sonic/templates/sysrq-sysctl.conf.j2 \
+    ${datadir}/sonic/templates/rsyslog.conf.j2 \
+    ${datadir}/sonic/templates/rsyslog-container.conf.j2 \
+    ${datadir}/sonic/templates/rsyslog.j2 \
+    ${datadir}/sonic/templates/on_demand_archived_log_clean_up.j2 \
+    ${datadir}/sonic/templates/resolv.conf.j2 \
+    ${sysconfdir}/systemd/system/logrotate.timer.d/timerOverride.conf \
+    ${sysconfdir}/systemd/system/logrotate.service.d/logrotateOverride.conf \
+    ${sysconfdir}/tmpfiles.d/tmpfs-logrotate.conf \
+    ${sysconfdir}/systemd/system/auditd.service.d/log-directory.conf \
+"

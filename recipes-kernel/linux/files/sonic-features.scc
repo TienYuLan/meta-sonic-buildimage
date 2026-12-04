@@ -1,0 +1,4 @@
+define KFEATURE_DESCRIPTION "SONiC feature support (team, VRF, sFlow, ebtables, MACsec, MPLS, SRv6, multicast routing)"
+define KFEATURE_COMPATIBILITY all
+
+kconf non-hardware sonic-features.cfg

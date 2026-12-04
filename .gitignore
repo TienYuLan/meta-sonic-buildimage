@@ -1,0 +1,40 @@
+# Yocto/OpenEmbedded build output
+/build/
+/tmp/
+/downloads/
+/sstate-cache/
+/cache/
+
+# Python/editor artifacts
+__pycache__/
+*.py[cod]
+*.swp
+*~
+.vscode/
+
+# Environment and credentials
+.env
+.env.*
+*.local
+
+# Yocto release artifacts and local source mirrors
+/build-*/
+/deploy/
+/sstate-cache/
+*.wic
+*.wic.gz
+*.rootfs.*
+*.manifest
+*.license.manifest
+*.sbom.json
+*.bundle
+
+# Proprietary/vendor payloads must not be committed accidentally
+*.deb
+*.rpm
+*.ipk
+*.tar
+*.tar.gz
+*.whl
+*.so
+*.ko

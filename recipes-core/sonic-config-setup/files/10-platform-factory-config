@@ -1,0 +1,37 @@
+#!/bin/bash
+# config-setup factory-default hook. generate_config in /usr/bin/config-setup
+# sources this file with PLATFORM, HW_KEY, DEST_FILE and FACTORY_TYPE set.
+#
+# A platform that ships <hwsku>/factory_config_db.json gets it as the factory
+# default instead of the default_sku preset. "sonic-cfggen -H -k" adds the
+# platform, hwsku, PORT table and system MAC (device_info.get_system_mac), as
+# the preset path does. For "factory keep-basic", the KEEP_BASIC_TABLES that
+# config-setup has already merged into DEST_FILE replace the factory tables.
+
+platform_factory_config()
+{
+    local factory_json="/usr/share/sonic/device/${PLATFORM}/${HW_KEY}/factory_config_db.json"
+    local tmp_file="${DEST_FILE}.factory.$$"
+
+    [ -f "${factory_json}" ] || return 0
+
+    if ! sonic-cfggen -H -k "${HW_KEY}" -j "${factory_json}" --print-data > "${tmp_file}"; then
+        echo "Failed to render ${factory_json}"
+        rm -f "${tmp_file}"
+        return 1
+    fi
+
+    if [ "${FACTORY_TYPE}" = "keep-basic" ] && [ -f "${DEST_FILE}" ] && [ -n "${KEEP_BASIC_TABLES}" ]; then
+        if ! jq --indent 4 -s '.[0] + (.[1] | with_entries(select([.key] | inside($tables))))' \
+                --argjson tables "${KEEP_BASIC_TABLES}" "${tmp_file}" "${DEST_FILE}" > "${tmp_file}.keep"; then
+            echo "Failed to keep ${KEEP_BASIC_TABLES} from ${DEST_FILE}"
+            rm -f "${tmp_file}" "${tmp_file}.keep"
+            return 1
+        fi
+        mv -f "${tmp_file}.keep" "${tmp_file}"
+    fi
+
+    mv -f "${tmp_file}" "${DEST_FILE}"
+}
+
+platform_factory_config

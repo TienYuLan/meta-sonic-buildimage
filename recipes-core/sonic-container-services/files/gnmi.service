@@ -1,0 +1,20 @@
+[Unit]
+Description=GNMI container service
+Requires=database.service
+After=database.service swss.service syncd.service
+BindsTo=sonic.target
+After=sonic.target
+StartLimitIntervalSec=1200
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/gnmi.sh start
+ExecStart=/usr/bin/gnmi.sh wait
+ExecStop=/usr/bin/gnmi.sh stop
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=900
+
+[Install]
+WantedBy=sonic.target
