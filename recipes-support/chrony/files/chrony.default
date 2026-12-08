@@ -1,0 +1,8 @@
+# This is a configuration file for /etc/init.d/chrony and
+# /lib/systemd/system/chrony.service; it allows you to pass various options to
+# the chrony daemon without editing the init script or service file.
+
+# Options to pass to chrony.
+# Debian passes "-F 1" (seccomp filter), which this chronyd is built without,
+# and its chronyd reads /etc/chrony/chrony.conf by default.
+DAEMON_OPTS="-f /etc/chrony/chrony.conf"

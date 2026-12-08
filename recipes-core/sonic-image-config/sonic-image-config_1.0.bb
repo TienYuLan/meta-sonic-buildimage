@@ -44,6 +44,12 @@ SRC_URI = " \
     file://monit/arp_update_checker \
     file://monit/control_plane_drop_check \
     file://monit/mgmt_oper_status.py \
+    file://chrony/chrony-config.sh \
+    file://chrony/chronyd-starter.sh \
+    file://chrony/chrony.conf.j2 \
+    file://chrony/chrony.keys.j2 \
+    file://chrony/override.conf \
+    file://chrony/check_ntp_status.sh \
     file://interfaces/interfaces-config.service \
     file://interfaces/interfaces-config.sh \
     file://resolv-config/resolv-config.service \
@@ -74,6 +80,9 @@ RDEPENDS:${PN} += "rsyslog iproute2-ip jq"
 # system-health.service runs healthd, which checks services through monit.
 # The monit checkers are Python scripts using swsscommon and docker.
 RDEPENDS:${PN} += "sonic-system-health monit python3-docker python3-swsscommon python3-syslog sonic-py-common"
+# chrony.service with upstream's override; "show ntp" runs chronyc and
+# chrony.conf.j2 reads leap seconds from right/UTC.
+RDEPENDS:${PN} += "chrony chronyc tzdata-right"
 
 # Upstream renders rsyslog.d/00-sonic.conf.j2 with j2 at build time. The
 # system-eventd rsyslog plugin (omprog to rsyslog_plugin) is not ported, so
@@ -186,6 +195,25 @@ do_install() {
                     ${D}${bindir}/
     printf 'd\t/dev/shm/monit/ 0755 root root\n' \
         > ${D}${sysconfdir}/tmpfiles.d/tmpfs-monit.conf
+
+    # Upstream sonic_debian_extension.j2: chrony configuration. It enables
+    # chrony.service again after adding override.conf, whose [Install] moves
+    # it to sonic.target; these links are what that leaves, with Debian's
+    # chronyd.service alias.
+    install -m 0755 ${WORKDIR}/chrony/chrony-config.sh ${D}${bindir}/
+    install -m 0644 ${WORKDIR}/chrony/chrony.conf.j2 \
+                    ${WORKDIR}/chrony/chrony.keys.j2 \
+                    ${D}${datadir}/sonic/templates/
+    install -d ${D}${prefix}/local/sbin
+    install -m 0755 ${WORKDIR}/chrony/chronyd-starter.sh ${D}${prefix}/local/sbin/
+    install -m 0755 ${WORKDIR}/chrony/check_ntp_status.sh ${D}${prefix}/local/bin/
+    install -d ${D}${systemd_system_unitdir}/chrony.service.d
+    install -m 0644 ${WORKDIR}/chrony/override.conf ${D}${systemd_system_unitdir}/chrony.service.d/
+    install -d ${D}${sysconfdir}/systemd/system/sonic.target.wants
+    ln -s ${systemd_system_unitdir}/chrony.service \
+          ${D}${sysconfdir}/systemd/system/sonic.target.wants/chrony.service
+    ln -s ${systemd_system_unitdir}/chrony.service \
+          ${D}${sysconfdir}/systemd/system/chronyd.service
 }
 
 FILES:${PN} += " \
@@ -234,4 +262,12 @@ FILES:${PN} += " \
     ${bindir}/arp_update_checker \
     ${bindir}/control_plane_drop_check \
     ${bindir}/mgmt_oper_status.py \
+    ${bindir}/chrony-config.sh \
+    ${datadir}/sonic/templates/chrony.conf.j2 \
+    ${datadir}/sonic/templates/chrony.keys.j2 \
+    ${prefix}/local/sbin/chronyd-starter.sh \
+    ${prefix}/local/bin/check_ntp_status.sh \
+    ${systemd_system_unitdir}/chrony.service.d \
+    ${sysconfdir}/systemd/system/sonic.target.wants/chrony.service \
+    ${sysconfdir}/systemd/system/chronyd.service \
 "
