@@ -43,12 +43,11 @@ create_if_missing() {
     wait_for_image
 
     # Per-service options mirror upstream rules/docker-<name>.mk _RUN_OPT.
-    local run_opt=() run_env=()
+    local run_opt=()
     case "$SERVICE_NAME" in
         bgp)
             mkdir -p /etc/sonic/frr
             run_opt=(--cap-add=NET_ADMIN --cap-add=SYS_ADMIN -v /etc/sonic/frr:/etc/frr:rw)
-            run_env=(-e DEV= -e NAMESPACE_ID= -e NAMESPACE_PREFIX=asic -e NAMESPACE_COUNT=1)
             ;;
         teamd) run_opt=(--cap-add=NET_ADMIN -v /host/warmboot:/var/warmboot) ;;
         lldp) run_opt=(--cap-add=NET_ADMIN) ;;
@@ -75,23 +74,37 @@ create_if_missing() {
         *) run_opt=() ;;
     esac
 
-    log_info "Creating container from $IMAGE"
+    # Common options from upstream docker_image_ctl.j2 for a single-ASIC
+    # device. sonic-cfggen -d waits until CONFIG_DB is initialized.
+    local platform hwsku
+    platform=$(sonic-cfggen -H -v DEVICE_METADATA.localhost.platform)
+    hwsku=$(sonic-cfggen -d -v 'DEVICE_METADATA["localhost"]["hwsku"]')
+
+    log_info "Creating container from $IMAGE with HWSKU $hwsku"
     docker create -t \
         "${run_opt[@]}" \
         --log-opt max-size=2M --log-opt max-file=5 \
         --net=host \
         --uts=host \
         -e RUNTIME_OWNER=local \
-        -e CONTAINER_NAME="$SERVICE_NAME" \
-        "${run_env[@]}" \
         -v /etc/sonic:/etc/sonic:ro \
         -v /etc/localtime:/etc/localtime:ro \
         -v /host/machine.conf:/host/machine.conf:ro \
-        -v /usr/share/sonic/platform:/usr/share/sonic/platform:ro \
+        -v /var/run/redis-chassis:/var/run/redis-chassis:ro \
+        -v /usr/share/sonic/device/$platform/$hwsku:/usr/share/sonic/hwsku:ro \
         -v /var/run/redis:/var/run/redis:rw \
+        -v /usr/share/sonic/platform:/usr/share/sonic/platform:ro \
+        -v /usr/share/sonic/templates/rsyslog-container.conf.j2:/usr/share/sonic/templates/rsyslog-container.conf.j2:ro \
         --tmpfs /tmp \
         --tmpfs /var/tmp \
         --tmpfs /var/log/supervisor:rw \
+        -e NAMESPACE_ID= \
+        -e NAMESPACE_PREFIX=asic \
+        -e NAMESPACE_COUNT=1 \
+        -e DEV= \
+        -e CONTAINER_NAME="$SERVICE_NAME" \
+        -e SYSLOG_TARGET_IP=127.0.0.1 \
+        -e PLATFORM="$platform" \
         --name "$CONTAINER_NAME" \
         "$IMAGE" >/dev/null
 }
@@ -116,14 +129,19 @@ wait_ctr() {
 stop() {
     if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER_NAME"; then
         log_info "Stopping container"
-        docker stop "$CONTAINER_NAME" >/dev/null || true
+        # docker_image_ctl.j2: teamd gets 60 s to clean up its PortChannels.
+        if [ "$SERVICE_NAME" = "teamd" ]; then
+            docker stop -t 60 "$CONTAINER_NAME" >/dev/null || true
+        else
+            docker stop "$CONTAINER_NAME" >/dev/null || true
+        fi
     fi
 }
 
 kill_ctr() {
-    if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER_NAME"; then
-        log_info "Removing container"
-        docker rm -f "$CONTAINER_NAME" >/dev/null || true
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER_NAME"; then
+        log_info "Killing container"
+        docker kill "$CONTAINER_NAME" >/dev/null || true
     fi
 }
 

@@ -7,25 +7,39 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/Apache-2.0;md5=89aea4e17d99a7ca
 # without shadowing the layer's own copp-config.service/.sh.
 FILESEXTRAPATHS:prepend := "${SONIC_UPSTREAM_DIR}/:"
 
+# Container services as upstream builds them: slave.mk renders each
+# files/build_templates/[per_namespace/]<name>.service.j2 with j2, and
+# sonic_debian_extension.j2 installs the service scripts from files/scripts in
+# /usr/local/bin. The units run those scripts, which call the container control
+# scripts /usr/bin/<name>.sh (upstream: docker_image_ctl.j2 renderings).
+SONIC_SERVICE_TEMPLATES = " \
+    swss:per_namespace/swss \
+    syncd:per_namespace/syncd \
+    bgp:per_namespace/bgp \
+    teamd:per_namespace/teamd \
+    lldp:per_namespace/lldp \
+    bmp:per_namespace/bmp \
+    snmp:snmp \
+    sysmgr:sysmgr \
+    radv:radv \
+    gnmi:gnmi \
+    mgmt-framework:mgmt-framework \
+    pmon:pmon \
+    eventd:eventd \
+    dhcp_relay:dhcp_relay \
+    nat:nat \
+    sflow:sflow \
+"
+SONIC_SERVICE_SCRIPTS = " \
+    swss.sh syncd.sh syncd_common.sh bgp.sh teamd.sh lldp.sh radv.sh snmp.sh \
+    gnmi.sh bmp.sh mgmt-framework.sh asic_status.sh asic_status.py write_standby.py \
+"
+
 SRC_URI = " \
     file://database.service \
     file://copp-config.service \
-    file://bgp.service \
-    file://swss.service \
-    file://syncd.service \
-    file://teamd.service \
-    file://lldp.service \
-    file://sysmgr.service \
-    file://snmp.service \
-    file://bmp.service \
-    file://pmon.service \
-    file://eventd.service \
-    file://dhcp_relay.service \
-    file://radv.service \
-    file://gnmi.service \
-    file://mgmt-framework.service \
-    file://nat.service \
-    file://sflow.service \
+    file://swss.service.d/copp-config.conf \
+    file://sonic-timeout-stop.conf \
     file://database.sh \
     file://copp-config.sh \
     file://bgp.sh \
@@ -46,6 +60,9 @@ SRC_URI = " \
     file://nat.sh \
     file://sflow.sh \
     file://sonic-container-generic.sh \
+    ${@' '.join('file://files/build_templates/%s.service.j2' % t.split(':')[1] for t in d.getVar('SONIC_SERVICE_TEMPLATES').split())} \
+    ${@' '.join('file://files/scripts/' + s for s in d.getVar('SONIC_SERVICE_SCRIPTS').split())} \
+    file://files/image_config/misc/docker-wait-any \
     file://files/image_config/constants/constants.yml \
     file://files/image_config/copp/copp_cfg.j2 \
     file://files/image_config/sysctl/sysctl-net.conf \
@@ -54,13 +71,50 @@ SRC_URI = " \
     file://00-sonic-unmanaged.network \
 "
 
-inherit systemd sonic-upstream
+inherit systemd sonic-upstream python3native
 
-SYSTEMD_SERVICE:${PN} = "database.service copp-config.service bgp.service swss.service syncd.service teamd.service lldp.service sysmgr.service snmp.service bmp.service pmon.service eventd.service dhcp_relay.service radv.service gnmi.service mgmt-framework.service nat.service sflow.service"
+DEPENDS += "python3-jinja2-native"
+
+SYSTEMD_SERVICE:${PN} = "database.service copp-config.service ${@' '.join(t.split(':')[0] + '.service' for t in d.getVar('SONIC_SERVICE_TEMPLATES').split())}"
 # Enablement is owned by systemd-sonic-generator via generated_services.conf.
 SYSTEMD_AUTO_ENABLE:${PN} = "disable"
 
 RDEPENDS:${PN} += "docker bash sonic-config-engine sonic-db-cli python3 python3-json python3-swsscommon util-linux ebtables"
+# docker-wait-any (docker API, sonic_py_common); pgrep in snmp.service;
+# write_standby.py (bgp ExecStopPost) uses swsscommon and sonic_py_common
+RDEPENDS:${PN} += "python3-docker sonic-py-common procps"
+
+# j2 values from slave.mk for a single-ASIC marvell-prestera image. Upstream
+# runs the containers as the admin user; this image has only root.
+python do_compile() {
+    import os
+    import sys
+
+    sys.path.insert(0, d.getVar('RECIPE_SYSROOT_NATIVE') + d.getVar('PYTHON_SITEPACKAGES_DIR'))
+    import jinja2
+
+    outdir = os.path.join(d.getVar('B'), 'units')
+    os.makedirs(outdir, exist_ok=True)
+    templates = os.path.join(d.getVar('WORKDIR'), 'files', 'build_templates')
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(templates),
+                             keep_trailing_newline=True,
+                             undefined=jinja2.StrictUndefined)
+    for entry in d.getVar('SONIC_SERVICE_TEMPLATES').split():
+        name, template = entry.split(':')
+        text = env.get_template(template + '.service.j2').render(
+            docker_container_name=name,
+            multi_instance='false',
+            sonic_asic_platform='marvell-prestera',
+            sonicadmin_user='root')
+        if name == 'bmp':
+            # The pinned upstream has no FEATURE entry for bmp, so featured
+            # never starts it; keep the BMP container starting with sonic.target.
+            if '[Install]' in text:
+                bb.fatal('bmp.service.j2 now has an [Install] section; review the bmp addition')
+            text = text.rstrip('\n') + '\n\n[Install]\nWantedBy=sonic.target\n'
+        with open(os.path.join(outdir, name + '.service'), 'w') as f:
+            f.write(text)
+}
 
 do_install() {
     install -d ${D}${systemd_system_unitdir}
@@ -69,22 +123,20 @@ do_install() {
 
     install -m 0644 ${WORKDIR}/database.service ${D}${systemd_system_unitdir}/
     install -m 0644 ${WORKDIR}/copp-config.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/bgp.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/swss.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/syncd.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/teamd.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/lldp.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/sysmgr.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/snmp.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/bmp.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/pmon.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/eventd.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/dhcp_relay.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/radv.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/gnmi.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/mgmt-framework.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/nat.service ${D}${systemd_system_unitdir}/
-    install -m 0644 ${WORKDIR}/sflow.service ${D}${systemd_system_unitdir}/
+    install -m 0644 ${B}/units/*.service ${D}${systemd_system_unitdir}/
+    install -d ${D}${systemd_system_unitdir}/swss.service.d
+    install -m 0644 ${WORKDIR}/swss.service.d/copp-config.conf ${D}${systemd_system_unitdir}/swss.service.d/
+    for unit in database ${@' '.join(t.split(':')[0] for t in d.getVar('SONIC_SERVICE_TEMPLATES').split())}; do
+        install -d ${D}${systemd_system_unitdir}/$unit.service.d
+        install -m 0644 ${WORKDIR}/sonic-timeout-stop.conf ${D}${systemd_system_unitdir}/$unit.service.d/
+    done
+
+    # Upstream service scripts, run by the units above
+    install -d ${D}${prefix}/local/bin
+    for script in ${SONIC_SERVICE_SCRIPTS}; do
+        install -m 0755 ${WORKDIR}/files/scripts/$script ${D}${prefix}/local/bin/$script
+    done
+    install -m 0755 ${WORKDIR}/files/image_config/misc/docker-wait-any ${D}${bindir}/docker-wait-any
 
     install -m 0755 ${WORKDIR}/database.sh ${D}${bindir}/database.sh
     install -m 0755 ${WORKDIR}/copp-config.sh ${D}${bindir}/copp-config.sh
@@ -130,24 +182,10 @@ do_install() {
 }
 
 FILES:${PN} += " \
-    ${systemd_system_unitdir}/database.service \
-    ${systemd_system_unitdir}/copp-config.service \
-    ${systemd_system_unitdir}/bgp.service \
-    ${systemd_system_unitdir}/swss.service \
-    ${systemd_system_unitdir}/syncd.service \
-    ${systemd_system_unitdir}/teamd.service \
-    ${systemd_system_unitdir}/lldp.service \
-    ${systemd_system_unitdir}/sysmgr.service \
-    ${systemd_system_unitdir}/snmp.service \
-    ${systemd_system_unitdir}/bmp.service \
-    ${systemd_system_unitdir}/pmon.service \
-    ${systemd_system_unitdir}/eventd.service \
-    ${systemd_system_unitdir}/dhcp_relay.service \
-    ${systemd_system_unitdir}/radv.service \
-    ${systemd_system_unitdir}/gnmi.service \
-    ${systemd_system_unitdir}/mgmt-framework.service \
-    ${systemd_system_unitdir}/nat.service \
-    ${systemd_system_unitdir}/sflow.service \
+    ${systemd_system_unitdir}/*.service \
+    ${systemd_system_unitdir}/*.service.d \
+    ${prefix}/local/bin/* \
+    ${bindir}/docker-wait-any \
     ${bindir}/database.sh \
     ${bindir}/copp-config.sh \
     ${bindir}/bgp.sh \

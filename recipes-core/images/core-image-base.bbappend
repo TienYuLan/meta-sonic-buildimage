@@ -79,6 +79,10 @@ IMAGE_INSTALL:append = " \
     sonic-image-config \
 "
 
+# sonic-utilities runs "sudo systemctl ..." (config reload, config sflow
+# enable) and other commands through sudo; upstream build_debian.sh installs it.
+IMAGE_INSTALL:append = " sudo"
+
 IMAGE_INSTALL:append = " ${SONIC_PLATFORM_EXTRA_PACKAGES}"
 
 # Upstream build_debian.sh renders /etc/sonic/sonic_version.yml for every
