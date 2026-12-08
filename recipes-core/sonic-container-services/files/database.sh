@@ -117,11 +117,13 @@ create_if_missing() {
         --uts=host \
         -e RUNTIME_OWNER=local \
         -e CONTAINER_NAME="${NAME}" \
+        -e SYSLOG_TARGET_IP=127.0.0.1 \
         -e DEV= \
         -e NAMESPACE_ID= \
         -v /etc/sonic:/etc/sonic:ro \
         -v /etc/localtime:/etc/localtime:ro \
         -v /usr/share/sonic/platform:/usr/share/sonic/platform:ro \
+        -v /usr/share/sonic/templates/rsyslog-container.conf.j2:/usr/share/sonic/templates/rsyslog-container.conf.j2:ro \
         -v /var/run/redis:/var/run/redis:rw \
         -v /var/run/redis-chassis:/var/run/redis-chassis:ro \
         -v /host/warmboot:/var/warmboot:rw \

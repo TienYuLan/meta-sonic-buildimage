@@ -1,5 +1,18 @@
-FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
-SONIC_BASE_FILES_DIR := "${THISDIR}/../sonic-base/files"
+inherit sonic-upstream
+
+# Upstream dockers/docker-base-bookworm/etc: rsyslog.conf forwards every
+# message to the host rsyslog at $SYSLOG_TARGET_IP (set when the container is
+# created) and keeps no local log file; rsyslog.d/supervisor.conf also forwards
+# supervisord.log; supervisor/supervisord.conf is the base supervisord config.
+SONIC_BASE_FILES_DIR = "${SONIC_UPSTREAM_DIR}/dockers/docker-base-bookworm/etc"
+
+# Listed only so that their checksums are part of the task signatures.
+FILESEXTRAPATHS:prepend := "${SONIC_UPSTREAM_DIR}/dockers/docker-base-bookworm/etc:"
+SRC_URI += " \
+    file://rsyslog.conf \
+    file://rsyslog.d/supervisor.conf \
+    file://supervisor/supervisord.conf \
+"
 
 # =========================================================
 # OCI image – minimize footprint
@@ -41,15 +54,6 @@ IMAGE_INSTALL += " \
 # curl and perl are intentionally omitted – add per-container if actually needed.
 
 # =========================================================
-# Files to inject into the base container rootfs
-# =========================================================
-SRC_URI += " \
-    file://rsyslog.conf \
-    file://rsyslog.d/ \
-    file://supervisor/supervisord.conf \
-"
-
-# =========================================================
 # Post-process: install configs, strip docs/man pages
 # =========================================================
 ROOTFS_POSTPROCESS_COMMAND += " \
@@ -59,19 +63,14 @@ ROOTFS_POSTPROCESS_COMMAND += " \
 "
 
 install_base_files() {
-    SRC_DIR=${SRC_DIR:-"${THISDIR}/files"}
-
     install -d ${IMAGE_ROOTFS}/etc
     install -d ${IMAGE_ROOTFS}/etc/supervisor
     install -d ${IMAGE_ROOTFS}/etc/rsyslog.d
     install -d ${IMAGE_ROOTFS}/root
 
-    if [ -f ${SRC_DIR}/rsyslog.conf ]; then
-        install -m 0644 ${SRC_DIR}/rsyslog.conf ${IMAGE_ROOTFS}/etc/rsyslog.conf
-    fi
-    if [ -d ${SRC_DIR}/rsyslog.d ]; then
-        cp -r ${SRC_DIR}/rsyslog.d/* ${IMAGE_ROOTFS}/etc/rsyslog.d/
-    fi
+    # Containers with their own rsyslog.conf (pmon) install it after this.
+    install -m 0644 ${SONIC_BASE_FILES_DIR}/rsyslog.conf ${IMAGE_ROOTFS}/etc/rsyslog.conf
+    install -m 0644 ${SONIC_BASE_FILES_DIR}/rsyslog.d/supervisor.conf ${IMAGE_ROOTFS}/etc/rsyslog.d/
     install -m 0644 ${SONIC_BASE_FILES_DIR}/supervisor/supervisord.conf ${IMAGE_ROOTFS}/etc/supervisor/supervisord.conf
 }
 
@@ -84,6 +83,8 @@ rootfs_fixup_var_volatile() {
     done
     install -m 0755 -d ${IMAGE_ROOTFS}${localstatedir}/log/supervisor
     install -m 1777 -d ${IMAGE_ROOTFS}${localstatedir}/tmp
+    # $WorkDirectory of the upstream rsyslog.conf; Debian's rsyslog package ships it.
+    install -m 0700 -d ${IMAGE_ROOTFS}${localstatedir}/spool/rsyslog
     install -m 0755 -d ${IMAGE_ROOTFS}${sysconfdir}/supervisor/conf.d
 
     # Upstream pip-installs supervisord here; entrypoints and init scripts use this path.

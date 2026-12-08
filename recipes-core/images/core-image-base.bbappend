@@ -83,6 +83,11 @@ IMAGE_INSTALL:append = " \
 # enable) and other commands through sudo; upstream build_debian.sh installs it.
 IMAGE_INSTALL:append = " sudo"
 
+# Upstream runs rsyslog as the host syslog daemon (sonic-image-config pulls it
+# in); poky's default busybox syslogd/klogd conflicts with it. The deb package
+# backend ignores BAD_RECOMMENDATIONS; PACKAGE_EXCLUDE works with every backend.
+PACKAGE_EXCLUDE += "busybox-syslog"
+
 IMAGE_INSTALL:append = " ${SONIC_PLATFORM_EXTRA_PACKAGES}"
 
 # Upstream build_debian.sh renders /etc/sonic/sonic_version.yml for every

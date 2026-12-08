@@ -3,7 +3,9 @@ DESCRIPTION = "Host oneshot services and helper scripts from upstream files/imag
 LICENSE = "Apache-2.0"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/Apache-2.0;md5=89aea4e17d99a7cacdbeed46a0096b10"
 
-inherit systemd sonic-upstream
+inherit systemd sonic-upstream python3native
+
+DEPENDS += "python3-jinja2-native"
 
 FILESEXTRAPATHS:prepend := "${SONIC_UPSTREAM_DIR}/files/image_config/:${SONIC_UPSTREAM_DIR}/files/build_templates/:"
 
@@ -28,6 +30,9 @@ SRC_URI = " \
     file://rsyslog/rsyslog-config.sh \
     file://rsyslog/rsyslog.conf.j2 \
     file://rsyslog/rsyslog-container.conf.j2 \
+    file://rsyslog/rsyslog.d \
+    file://systemd/journald.conf \
+    file://journald-forward-to-syslog.conf \
     file://pcie-check/pcie-check.service \
     file://pcie-check/pcie-check.sh \
     file://system-health/system-health.service \
@@ -55,6 +60,32 @@ RDEPENDS:${PN} += "bash sonic-config-engine sonic-db-cli"
 # records (journald enables kernel auditing; without auditd the kernel prints
 # every record to the console).
 RDEPENDS:${PN} += "logrotate auditd"
+# rsyslog-config.service renders /etc/rsyslog.conf (ip -j | jq) and restarts
+# the host rsyslog, which receives the logs every container forwards.
+RDEPENDS:${PN} += "rsyslog iproute2-ip jq"
+
+# Upstream renders rsyslog.d/00-sonic.conf.j2 with j2 at build time. The
+# system-eventd rsyslog plugin (omprog to rsyslog_plugin) is not ported, so
+# render it as with INCLUDE_SYSTEM_EVENTD=n.
+python do_compile() {
+    import os
+    import sys
+
+    sys.path.insert(0, d.getVar('RECIPE_SYSROOT_NATIVE') + d.getVar('PYTHON_SITEPACKAGES_DIR'))
+    import jinja2
+
+    outdir = os.path.join(d.getVar('B'), 'rendered')
+    os.makedirs(outdir, exist_ok=True)
+    env = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(os.path.join(d.getVar('WORKDIR'), 'rsyslog', 'rsyslog.d')),
+        keep_trailing_newline=True,
+        undefined=jinja2.StrictUndefined)
+    text = env.get_template('00-sonic.conf.j2').render(
+        include_system_eventd='n',
+        build_reduce_image_size='n')
+    with open(os.path.join(outdir, '00-sonic.conf'), 'w') as f:
+        f.write(text)
+}
 
 do_install() {
     install -d ${D}${systemd_system_unitdir}
@@ -99,6 +130,20 @@ do_install() {
                     ${WORKDIR}/logrotate/on_demand_archived_log_clean_up.j2 \
                     ${WORKDIR}/resolv-config/resolv.conf.j2 \
                     ${D}${datadir}/sonic/templates/
+
+    install -d ${D}${sysconfdir}/rsyslog.d
+    install -m 0644 ${B}/rendered/00-sonic.conf \
+                    ${WORKDIR}/rsyslog/rsyslog.d/*.conf \
+                    ${WORKDIR}/rsyslog/rsyslog.d/*.json \
+                    ${D}${sysconfdir}/rsyslog.d/
+
+    # Upstream replaces /etc/systemd/journald.conf with its own; keep the base
+    # image's file and apply the upstream settings as drop-ins.
+    install -d ${D}${sysconfdir}/systemd/journald.conf.d
+    install -m 0644 ${WORKDIR}/systemd/journald.conf \
+                    ${D}${sysconfdir}/systemd/journald.conf.d/50-sonic.conf
+    install -m 0644 ${WORKDIR}/journald-forward-to-syslog.conf \
+                    ${D}${sysconfdir}/systemd/journald.conf.d/50-sonic-forward-to-syslog.conf
 
     # Upstream sonic_debian_extension.j2 / build_debian.sh logrotate setup.
     install -d ${D}${sysconfdir}/systemd/system/logrotate.timer.d \
@@ -153,4 +198,6 @@ FILES:${PN} += " \
     ${sysconfdir}/systemd/system/logrotate.service.d/logrotateOverride.conf \
     ${sysconfdir}/tmpfiles.d/tmpfs-logrotate.conf \
     ${sysconfdir}/systemd/system/auditd.service.d/log-directory.conf \
+    ${sysconfdir}/rsyslog.d \
+    ${sysconfdir}/systemd/journald.conf.d \
 "
