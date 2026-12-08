@@ -36,6 +36,14 @@ SRC_URI = " \
     file://pcie-check/pcie-check.service \
     file://pcie-check/pcie-check.sh \
     file://system-health/system-health.service \
+    file://monit/monitrc \
+    file://monit/conf.d/sonic-host \
+    file://monit/container_checker \
+    file://monit/memory_checker \
+    file://monit/restart_service \
+    file://monit/arp_update_checker \
+    file://monit/control_plane_drop_check \
+    file://monit/mgmt_oper_status.py \
     file://interfaces/interfaces-config.service \
     file://interfaces/interfaces-config.sh \
     file://resolv-config/resolv-config.service \
@@ -63,6 +71,9 @@ RDEPENDS:${PN} += "logrotate auditd"
 # rsyslog-config.service renders /etc/rsyslog.conf (ip -j | jq) and restarts
 # the host rsyslog, which receives the logs every container forwards.
 RDEPENDS:${PN} += "rsyslog iproute2-ip jq"
+# system-health.service runs healthd, which checks services through monit.
+# The monit checkers are Python scripts using swsscommon and docker.
+RDEPENDS:${PN} += "sonic-system-health monit python3-docker python3-swsscommon python3-syslog sonic-py-common"
 
 # Upstream renders rsyslog.d/00-sonic.conf.j2 with j2 at build time. The
 # system-eventd rsyslog plugin (omprog to rsyslog_plugin) is not ported, so
@@ -160,6 +171,21 @@ do_install() {
     install -d ${D}${sysconfdir}/systemd/system/auditd.service.d
     printf '[Service]\nLogsDirectory=audit\nLogsDirectoryMode=0750\n' \
         > ${D}${sysconfdir}/systemd/system/auditd.service.d/log-directory.conf
+
+    # Upstream sonic_debian_extension.j2: monit configuration and checkers,
+    # with monit's state in /dev/shm/monit.
+    install -d ${D}${sysconfdir}/monit/conf.d
+    install -m 0600 ${WORKDIR}/monit/monitrc ${D}${sysconfdir}/monit/
+    install -m 0600 ${WORKDIR}/monit/conf.d/sonic-host ${D}${sysconfdir}/monit/conf.d/
+    install -m 0755 ${WORKDIR}/monit/container_checker \
+                    ${WORKDIR}/monit/memory_checker \
+                    ${WORKDIR}/monit/restart_service \
+                    ${WORKDIR}/monit/arp_update_checker \
+                    ${WORKDIR}/monit/control_plane_drop_check \
+                    ${WORKDIR}/monit/mgmt_oper_status.py \
+                    ${D}${bindir}/
+    printf 'd\t/dev/shm/monit/ 0755 root root\n' \
+        > ${D}${sysconfdir}/tmpfiles.d/tmpfs-monit.conf
 }
 
 FILES:${PN} += " \
@@ -200,4 +226,12 @@ FILES:${PN} += " \
     ${sysconfdir}/systemd/system/auditd.service.d/log-directory.conf \
     ${sysconfdir}/rsyslog.d \
     ${sysconfdir}/systemd/journald.conf.d \
+    ${sysconfdir}/monit \
+    ${sysconfdir}/tmpfiles.d/tmpfs-monit.conf \
+    ${bindir}/container_checker \
+    ${bindir}/memory_checker \
+    ${bindir}/restart_service \
+    ${bindir}/arp_update_checker \
+    ${bindir}/control_plane_drop_check \
+    ${bindir}/mgmt_oper_status.py \
 "

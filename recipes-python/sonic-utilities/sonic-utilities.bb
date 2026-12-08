@@ -93,11 +93,19 @@ do_install:append() {
     # Remove the unnecessary 'tests' directory to avoid file conflicts 
     # with other SONiC packages (e.g., sonic-containercfgd) in rootfs.
     rm -rf ${D}${libdir}/python*/site-packages/tests
+
+    # Upstream pip-installs sonic-utilities, which puts its scripts in
+    # /usr/local/bin; monit's conf.d/sonic-host, for one, runs them there.
+    install -d ${D}${prefix}/local/bin
+    for f in ${D}${bindir}/*; do
+        ln -s ${bindir}/$(basename $f) ${D}${prefix}/local/bin/
+    done
 }
 
 # Ensure all installed executables and python modules are packaged
 FILES:${PN} += " \
     ${bindir}/* \
+    ${prefix}/local/bin/* \
     ${libdir}/python*/site-packages/* \
     ${datadir}/sonic/templates/ \
 "
