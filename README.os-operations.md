@@ -107,12 +107,17 @@ reboot
 
 ## 1. Startup Scope
 
-`/etc/sonic/generated_services.conf` (from `recipes-core/sonic-config-setup`) lists the units that start at boot, and `systemd-sonic-generator` creates their enable links:
+`/etc/sonic/generated_services.conf` (from `recipes-core/sonic-config-setup`) lists the SONiC units, and `systemd-sonic-generator` creates enable links from the `[Install]` section of each unit:
 
 - the core services `database`, `bgp`, `swss`, `syncd`, `teamd`, `sysmgr`, `lldp`, `snmp` and `bmp`;
 - the feature containers `pmon`, `eventd`, `dhcp_relay`, `radv`, `gnmi` and `mgmt-framework` (section 3.10);
 - the oneshot units `config-setup` and `copp-config`;
 - the host configuration services (section 8.6).
+
+Except for `database`, the container units are the upstream `files/build_templates/*.service.j2` templates, rendered at build time, and they start as upstream:
+
+- Units with an `[Install]` section start with `sonic.target`: `bgp`, `swss`, `syncd`, `teamd`, `sysmgr`, `bmp`, `eventd`, `dhcp_relay` and `radv` (`database` starts with `multi-user.target`). The upstream `bmp.service.j2` has no `[Install]` section, and the pinned upstream `init_cfg.json` has no bmp FEATURE, so featured would never start it; the layer adds `WantedBy=sonic.target`.
+- The templates of `lldp`, `snmp`, `pmon`, `gnmi` and `mgmt-framework` have no `[Install]` section; featured starts them from the FEATURE table. `featured.timer` starts featured about 90 seconds after boot, and these five FEATUREs are `delayed=True`, so featured starts them once port initialization is done (`PortInitDone`), or 180 seconds after it starts if that never happens. These five containers therefore appear about 90 seconds or more after boot.
 
 `nat` and `sflow` are in the list too, but their FEATURE state is disabled by default, and featured masks them about 90 seconds after boot (section 8.3). The `t1` preset sets `type` to `LeafRouter`, which makes the `dhcp_relay` FEATURE disabled as well (section 3.10). An image being packaged does not mean that a container should exist for it (section 4).
 
@@ -133,7 +138,7 @@ done
 
 How to read the output:
 
-- systemd-managed services should be `active`, and their containers `Up`.
+- systemd-managed services should be `active`, and their containers `Up`. During the first 90 seconds or so after boot, `lldp` and `snmp` are `inactive`, which is normal (featured starts them, section 1).
 - In `supervisorctl status`, long-running daemons should be `RUNNING`.
 - One-shot programs such as `start`, `waitfor_lldp_ready` and `dependent-startup` can be `EXITED` once their work is done; check that the daemons after them started.
 - `FATAL`, repeated `BACKOFF`, a critical program missing from the list, or an exited container need a look at the container logs and the supervisor log.
@@ -162,7 +167,7 @@ Expected:
 - `Type=oneshot`, `Result=success`, `ExecMainStatus=0`.
 - `is-enabled` is `enabled-runtime`: `systemd-sonic-generator` creates the symlink under `/run` from `generated_services.conf`.
 - copp-config has `sonic.target` in `After` and `BindsTo` and depends on `database.service`; swss has `copp-config.service` in `Requires` and `After`.
-- `list-dependencies sonic.target` lists `copp-config.service` but not swss: in this layer swss is `WantedBy=multi-user.target`, while upstream uses `WantedBy=sonic.target` (section 8.5).
+- `list-dependencies sonic.target` lists `copp-config.service` and `swss.service`: as in the upstream template, swss is `WantedBy=sonic.target`. The `Requires=` and `After=` on copp-config come from the layer drop-in `swss.service.d/copp-config.conf`, which `systemctl cat swss` shows.
 
 Check the rendered file and the order in which swss starts:
 
@@ -624,7 +629,7 @@ The local FRR adds `bmp connect 127.0.0.1 port 5000` to the bgpd configuration o
 
 ### 3.10 Feature Containers (pmon, eventd, dhcp_relay, radv, gnmi, mgmt-framework)
 
-These six units are enabled by `systemd-sonic-generator` (`generated_services.conf`) like the core services in section 1, start in the order of the upstream `*.service.j2` files, and have `BindsTo=sonic.target`. The container name is the unit name, not an upstream name such as `platform-monitor` or `sonic-gnmi`.
+The units of these six containers are the upstream `*.service.j2` templates and start as section 1 describes: `eventd`, `dhcp_relay` and `radv` with `sonic.target`; `pmon`, `gnmi` and `mgmt-framework` from featured, about 90 seconds after boot. The container name is the unit name, not an upstream name such as `platform-monitor` or `sonic-gnmi`.
 
 A container is created with `docker create` only on its first start and is reused afterwards. After upgrading an existing system (instead of writing a fresh image), remove the old containers so that new mounts and run options take effect:
 
@@ -653,9 +658,9 @@ done
 
 Expectations and notes:
 
-- **pmon**: runs with `--privileged` and mounts `/host/reboot-cause` and `/usr/share/sonic/device/pddf` (read-only). Which daemons run, such as `xcvrd`, `thermalctld` and `psud`, depends on platform support. **On a Marvell platform without pddf, pmon may repeatedly go into `BACKOFF` or exit.** `StartLimitBurst=3` limits the retries; in that case check `journalctl -u pmon` and `docker logs pmon` first. `chassis_db_init` and `stormond` are `STOPPED Not started`, `dependent-startup` stays `RUNNING`, and `supervisor-proc-exit-listener` cannot start; these are known issues (section 8.5).
+- **pmon**: runs with `--privileged` and mounts `/host/reboot-cause` and `/usr/share/sonic/device/pddf` (read-only). Which daemons run, such as `xcvrd`, `thermalctld` and `psud`, depends on platform support. **On a Marvell platform without pddf, pmon may repeatedly go into `BACKOFF` or exit.** `StartLimitBurst=3` limits the retries; in that case check `journalctl -u pmon` and `docker logs pmon` first. The supervisord template runs the platform daemons from `/usr/local/bin`, where upstream installs them with pip; the image links each of them there to `/usr/bin`. `chassis_db_init` and `stormond` should start, and `supervisor-proc-exit-listener` is `RUNNING`.
 - **eventd**: `docker logs eventd` should have no `FATAL`, and the eventd program should be `RUNNING`.
-- **dhcp_relay**: disabled with the `t1` preset (see above). Relaying needs a ToR `type` and a configured `DHCP_RELAY` table; a running container alone does not mean that the relay works. `dhcprelayd` is `STOPPED Not started` and `supervisor-proc-exit-listener` cannot start; these are known issues (section 8.5).
+- **dhcp_relay**: disabled with the `t1` preset (see above). Relaying needs a ToR `type` and a configured `DHCP_RELAY` table; a running container alone does not mean that the relay works. `dhcprelayd` and `supervisor-proc-exit-listener` are `RUNNING` (`/usr/local/bin/dhcprelayd` is a symlink as well).
 - **radv**: sends router advertisements only after IPv6 addresses and RA are configured on a VLAN.
 - **gnmi**: needs D-Bus (mounted). Run a Capabilities request from a gNMI client to confirm that the service works.
 - **mgmt-framework**: mounts `/var/platform` (created before the unit starts) and `/etc` (read-only, as `/host_etc`). Call the REST API from a client to confirm that the service works.
@@ -673,7 +678,7 @@ The image may also contain the feature-specific images below. A baseline check s
 
 | Container | Condition | How to verify |
 | --- | --- | --- |
-| `sflow` | sFlow collector/agent configured; FEATURE disabled by default | Started when the FEATURE is enabled; `docker exec sflow supervisorctl status`; check that the configured collector receives samples (current gaps: section 8.5) |
+| `sflow` | sFlow collector/agent configured; FEATURE disabled by default | Section 8.9 |
 | `nat` | NAT pools/rules configured; FEATURE disabled by default | Inactive by default (section 8.3); after enabling it, `docker exec nat supervisorctl status`, check the NAT counters and state, and verify the translation with test traffic (kernel requirements: section 8.5) |
 | `mux` | MUX cable/mode configured; the layer has no `mux.service` yet | systemd cannot start it until a unit is added; then `docker exec mux supervisorctl status`, check the MUX state, and test active/standby switchover |
 | `dash-ha` | DPU/DASH HA configured | `docker exec dash-ha supervisorctl status`, and check the peer/state synchronization |
@@ -708,7 +713,11 @@ journalctl -b -u database -u bgp -u swss -u syncd -u teamd -u sysmgr -u lldp -u 
 docker logs --tail 100 <container>
 docker exec <container> supervisorctl status
 systemctl --failed --no-legend
+show logging | tail -n 50
+show logging orchagent | tail -n 20
 ```
+
+Logs take the upstream path. The rsyslog in each container uses the upstream `docker-base-bookworm/etc/rsyslog.conf`: it writes no local file and forwards every message over UDP to the host rsyslog (the containers are created with `SYSLOG_TARGET_IP=127.0.0.1`, port 514), tagged `<container>#<program>`, for example `swss#orchagent`. `rsyslog-config.service` renders the host `/etc/rsyslog.conf` from the upstream `rsyslog.conf.j2` (which also applies `SYSLOG_SERVER` and the other syslog settings). `/etc/rsyslog.d/00-sonic.conf` writes the FRR messages to `/var/log/frr/zebra.log` and `/var/log/frr/bgpd.log` and the teamd messages to `/var/log/teamd.log`; everything else goes to `/var/log/syslog` (`99-default.conf`). As on Debian, journald forwards to rsyslog (drop-in `ForwardToSyslog=yes`), so the host service messages are in `/var/log/syslog` too. `show logging` reads `/var/log/syslog`. `docker logs` only has the stdout and stderr of a container; read the syslog messages of its daemons with `show logging` or in `/var/log/syslog`.
 
 Common symptoms:
 
@@ -734,6 +743,8 @@ Common symptoms:
 - `show ip interfaces` shows a Loopback0 address that `ip -4 addr show Loopback0` does not have; VLAN member ports are missing from `ip link show master Bridge`; or Ethernet or PortChannel interfaces have addresses that are not in CONFIG_DB: systemd-networkd has taken over SONiC interfaces (section 8.5). Their SETUP in `networkctl list` is then not `unmanaged`. Check that `/usr/lib/systemd/network/00-sonic-unmanaged.network` exists and sorts before every other network file that matches `Type=ether`.
 - The BMP listener is in LISTEN but there is no peer data: first check whether a BMP client is connected; without a sender, empty tables are normal.
 - SNMP returns `No Such Instance`: tell apart UDP/161 reachability, the community and view, and whether `sysDescr_pass.py` exists.
+- After `systemctl stop bgp`, `systemctl is-active bgp` prints `failed`: as upstream, `bgp.service` runs `write_standby.py --shutdown bgp` after it stops, and that program exits 1 on a platform that is not a DualToR, so the unit is recorded as failed. `systemctl start bgp` or `config reload` makes it `active` again.
+- `/var/log/syslog` does not exist: check that `rsyslog` is `active` and that the image does not contain `busybox-syslog` (section 8.5).
 
 ## 7. Restart Smoke Test
 
@@ -749,6 +760,18 @@ done
 ```
 
 After the restart, repeat the copp-config checks of section 2.1 and the supervisor and function tests of section 3; do not judge recovery from `docker ps` alone.
+
+`config reload` test (also only in a maintenance window). Upstream `config reload` runs `systemctl stop sonic.target`, reloads CONFIG_DB from `/etc/sonic/config_db.json`, and then runs `systemctl restart sonic.target`. Every container unit is `BindsTo=sonic.target`, so all of them stop and start again:
+
+```bash
+sudo config reload -y
+systemctl is-active swss syncd bgp teamd sysmgr bmp radv eventd dhcp_relay
+docker ps --format '{{.Names}}\t{{.Status}}'
+# about 3 minutes later (featured starts the delayed features)
+systemctl is-active lldp snmp pmon gnmi mgmt-framework
+```
+
+Expected: the first group is `active` when the reload finishes, and `docker ps` shows that the containers have just started (`Up` for seconds). featured restarts with `sonic.target` and waits for port initialization again, so the second group becomes `active` only after that, within about 3 minutes. On the restart, the upstream `swss.sh` clears APPL_DB, ASIC_DB, COUNTERS_DB and the other runtime DBs and restarts syncd and the dependent bgp, teamd and radv. systemd waits up to 90 seconds for each unit to stop (section 8.5).
 
 ## 8. Upstream Alignment Checks
 
@@ -854,39 +877,38 @@ Intended differences and porting notes:
 - The container images keep the `.pyc` files that their packages ship. The upstream Debian packages compile the bytecode when they are installed (upstream only deletes `__pycache__` in docker-snmp at build time). Without the `.pyc` files, the Python programs of every container compile their modules again when the container is first started: for example, `import bgpcfgd.main` took about 0.6 seconds with `.pyc` files and about 2.7 seconds without them on a CN9131 system. Each image grows by about 25 to 35 MB, about 0.7 GB in total. The packages of a few modules (for example `dash_api`) ship no `.pyc` files; they are compiled on first use and stay in the container.
 - As upstream, the Redis of the database container keeps no data on disk: `save ""`, `appendonly no`, and also `syslog-enabled no`. Upstream changes the Debian `redis.conf` with `sed` in its Dockerfile (Debian's default is already `appendonly no`). `patch_redis_conf` in the layer applies the same `sed` edits, but the OE `redis.conf` has save points, `appendonly yes` and `syslog-enabled yes`, which those edits do not touch, so it sets the three values explicitly and checks the result at build time. The database container is reused across reboots; if Redis persisted data, it would load every DB of the previous boot when it starts, and it would keep writing the AOF to disk.
 
-Known differences from upstream (not yet addressed):
-
-- The units of the core services swss, syncd, bgp, teamd, lldp, snmp, sysmgr and bmp have `WantedBy=multi-user.target` and `PartOf=database.service` and are not bound to `sonic.target`. Upstream swss, syncd, bgp, teamd and sysmgr have `BindsTo=sonic.target`, `WantedBy=sonic.target` and `Requires=config-setup.service`; upstream lldp and snmp have no `[Install]` section, and featured starts them according to the FEATURE table. `config reload` and `config load_minigraph` restart the services with `systemctl stop sonic.target` and `systemctl restart sonic.target`, which in this layer does not restart the core services listed above, so CONFIG_DB is cleared and rewritten while they run. Until this is aligned, apply a whole configuration with `config save -y` and a reboot (section 0.2). The boot order is not affected: every service except bmp is ordered after swss, and swss is ordered after config-setup through copp-config; bmp is only ordered after database, as upstream.
-- Some supervisor programs in the containers point to commands that do not exist (found by comparing the image contents with the supervisord configuration). Upstream installs the Python daemons with pip in `/usr/local/bin`, Yocto installs them in `/usr/bin`, and the supervisord configuration keeps the upstream paths. A program whose command does not exist stays `STOPPED Not started`, and the `dependent-startup` of its container stays `RUNNING`:
-  - pmon: this platform enables `chassis_db_init` and `stormond`, which both point to `/usr/local/bin`; `/usr/bin/supervisor-proc-exit-listener` is also missing (it detects the exit of a critical process and restarts the container).
-  - dhcp_relay: `dhcprelayd` points to `/usr/local/bin/dhcprelayd`; `supervisor-proc-exit-listener` is missing as well.
-  - radv: `/usr/bin/wait_for_link.sh`, which is used once a VLAN has an IPv6 address, is not in the image, so radvd waits for it forever.
-  - sflow: `sflowmgrd` comes from sonic-swss, which the upstream docker-sflow installs and this layer does not; the FEATURE is disabled by default, and this must be added before enabling it.
-- `hsflowd` does not apply the upstream `src/sflow/hsflowd` patches: the recipe reads them from `files/hsflowd-patches/`, which does not exist. The sFlow FEATURE is disabled by default; add the patches before enabling it.
-- swss does not clear the DBs when it starts. On a start that is not a warm start, the upstream `files/scripts/swss.sh` clears APPL_DB, ASIC_DB, COUNTERS_DB, FLEX_COUNTER_DB, APPL_STATE_DB and some STATE_DB tables; `swss.sh` of the layer does not. Redis is empty at boot, so boot is not affected, but after `systemctl restart swss` on a running system the data of the previous run stays.
+- The container units are rendered at build time from the upstream `files/build_templates/*.service.j2` templates (`sonic-container-services` renders them with jinja2, with `multi_instance=false` and `sonic_asic_platform=marvell-prestera`), and their control scripts are the upstream `files/scripts/*.sh`, installed in `/usr/local/bin`. `/usr/bin/<service>.sh` is the layer script that creates and starts the container, the single-ASIC equivalent of what the upstream `docker_image_ctl.j2` generates; its `docker create` options are the upstream ones (`--net=host`, the hwsku and platform directory mounts, the `NAMESPACE_*` and `SYSLOG_TARGET_IP` environment variables, and the run options of `rules/docker-*.mk`). Differences from upstream: (1) the upstream `bmp.service.j2` has no `[Install]` section, and the pinned upstream `init_cfg.json` has no bmp FEATURE, so featured never starts it; the layer adds `WantedBy=sonic.target`, and the build fails if upstream adds an `[Install]` section later. (2) The layer drop-in `swss.service.d/copp-config.conf` adds `Requires=` and `After=copp-config.service` to swss (section 2.1). (3) Every container unit has the drop-in `sonic-timeout-stop.conf` (`TimeoutStopSec=90s`). The upstream units rely on the Debian default stop timeout of 90 seconds; a base image may lower `DefaultTimeoutStopSec`, and systemd then kills a container before syncd has shut down or teamd has sent its last LACP frames.
+- As upstream, `bgp.service` runs `write_standby.py --shutdown bgp` after it stops. That program exits 1 on a platform that is not a DualToR, so bgp is `failed` after `systemctl stop bgp` (section 6).
+- Logs follow upstream (section 6). The container rsyslog uses the upstream `docker-base-bookworm/etc` files `rsyslog.conf`, `rsyslog.d/supervisor.conf` and `supervisor/supervisord.conf`; it forwards everything to the host, and the container only gets the `$WorkDirectory` `/var/spool/rsyslog`. As upstream, the host runs rsyslog instead of the busybox syslogd (`PACKAGE_EXCLUDE` removes `busybox-syslog`, which `packagegroup-core-boot` recommends). `rsyslog_%.bbappend` follows the upstream `build_debian.sh`: `ExecStart` becomes `rsyslogd -n` (without `-iNONE`, because logrotate and monit use `/var/run/rsyslogd.pid`), the OE unit no longer depends on `network-online.target` (the Debian unit does not), the OE `logrotate.d/logrotate.rsyslog` is removed (`/var/log/syslog` is rotated by the `/etc/logrotate.d/rsyslog` that `logrotate-config` generates), and `/var/spool/rsyslog` is created. `rsyslog-config.service` is in `generated_services.conf`. `rsyslog.d/00-sonic.conf` is rendered at build time as upstream does, and `99-default.conf` and the `*.json` files are installed as upstream. Upstream also turns bgpd syslog messages into `sonic-events-bgp` events through `rsyslog_plugin` (omprog); the host sonic-rsyslog-plugin is not ported, so `00-sonic.conf` is rendered with `include_system_eventd=n`. journald: upstream replaces the Debian `journald.conf` with its own (`SystemMaxUse=50M`, `RuntimeMaxUse=50M`); here the base image file stays, and the upstream settings are the drop-in `/etc/systemd/journald.conf.d/50-sonic.conf`. `50-sonic-forward-to-syslog.conf` adds `ForwardToSyslog=yes`, the Debian default (systemd 255 defaults to no).
+- pmon and dhcp_relay: upstream installs the Python daemons with pip in `/usr/local/bin`, while Yocto installs them in `/usr/bin`. At image build time, every `/usr/local/bin/<daemon>` that the supervisord templates use is linked to `/usr/bin/<daemon>` (the build fails if `/usr/bin/<daemon>` does not exist), and `supervisor-proc-exit-listener` is installed as the upstream `rules/docker-*.mk` do. The files of these two containers, and those of snmp, bmp and sflow, come straight from the upstream checkout; the layer keeps no copies. `docker_init.j2` of pmon is rendered with jinja2.
+- sFlow: `hsflowd` is built as the upstream `src/sflow/hsflowd` builds it: tag `v2.0.51-26` (`SRCREV` is the commit of that tag), the upstream patches 0001 to 0004, and `FEATURES=SONIC` (`mod_sonic`, `mod_psample`, `mod_docker` and `mod_dropmon`). `/etc/hsflowd.conf` is the patched `hsflowd.conf.sonic`. As upstream, docker-sflow is built on the swss layer (which provides `sflowmgrd`) and adds `dmidecode`, `libmnl` and the Debian `service` script (`init-system-helpers-service`; sflowmgrd controls hsflowd with `service hsflowd restart|stop`). The difference from upstream: upstream installs the Debian init script of hsflowd, which needs `/lib/lsb/init-functions` and starts the daemon with start-stop-daemon; here the generic init script of hsflowd is installed (it starts the daemon with `su - root -c`), with `-c /var/log/hsflowd.crash` added as the upstream `DAEMON_ARGS` do. `hsflowd.conf` enables the drop monitor (`dropmon { ... hw=on }`), which needs `CONFIG_NET_DROP_MONITOR` (and therefore kernel tracepoints); `sonic-features.cfg` does not enable it, and without it the dropmon module cannot attach. sFlow sampling uses psample and is not affected. The `LICENSE` file of the hsflowd source only points to http://sflow.net/license.html, so the recipe keeps `LICENSE = "CLOSED"`.
+- System health: `sonic-system-health` (the upstream `src/system-health`, with the `health_checker` package and `healthd`; `/usr/local/bin/healthd` is a symlink), and `system-health.service` is in `generated_services.conf`. healthd checks the services through monit, so monit 5.20.0 is installed as upstream builds it: from the Debian monit repository tag `debian/1%5.20.0-6` that the upstream `src/monit/Makefile` uses, with the upstream patches 0001 to 0003 and the Debian patches, and `--sysconfdir=/etc/monit`. The layer recipe takes precedence over the meta-oe monit 5.33. `/etc/monit/monitrc`, `conf.d/sonic-host` and the checkers (`container_checker`, `memory_checker` and others) come from upstream, and monit keeps its state in `/dev/shm/monit`. Differences: Debian starts monit with an init script; here the `monit.service` of the monit source starts it (`monit -I`, `multi-user.target`). The upstream `logrotate.d/monit` is not installed (`monitrc` logs to syslog with `set logfile syslog`). monit is licensed under AGPL-3.0. `sonic-utilities` links every script in `/usr/local/bin`, where `conf.d/sonic-host` and others run them.
+- NTP: upstream uses chrony; `config ntp add/del` and hostcfgd run `systemctl restart chrony`, and `show ntp` runs `chronyc`. The layer uses the meta-networking chrony 4.5 (upstream bookworm has 4.3) with the Debian `chrony.service` (tag `debian/4.3-2+deb12u1`) and the `/etc/chrony/` layout, applied by `chrony_%.bbappend`. Differences: this chronyd is built without privilege dropping, so `User=_chrony` is removed; `DAEMON_OPTS` in `/etc/default/chrony` is `-f /etc/chrony/chrony.conf` (Debian uses `-F 1`; the seccomp filter is not built in, and the Debian chronyd reads `/etc/chrony/chrony.conf` by default). `sonic-image-config` installs the upstream `override.conf`, `chrony-config.sh`, `chronyd-starter.sh`, `chrony.conf.j2`, `chrony.keys.j2` and `check_ntp_status.sh`, and `chrony.service` starts with `sonic.target`. On Debian, chrony and systemd-timesyncd conflict, so a drop-in keeps `systemd-timesyncd` from starting while `/usr/sbin/chronyd` exists. chrony also conflicts with the `ntp` package; do not install both. As upstream, CONFIG_DB has no NTP server by default, so the clock is not synchronized until one is added with `config ntp add`.
+- `sudo` is installed (`core-image-base.bbappend`), as upstream `build_debian.sh` does: `config reload`, `config sflow enable` and other commands run programs through sudo.
+- Known difference: with poky's volatile `/var/log` (see the `VOLATILE_LOG_DIR` note above), the container logs now also go to the host `/var/log/syslog` in RAM. Rotation and compression work, but old archives are only removed at reboot.
 - The `state` field of mux in `init_cfg.json` contains an unrendered Jinja string (the same as the upstream file); how `show feature status mux` displays it still needs to be checked.
 
 Host service porting status (source: the upstream `files/image_config` and `files/build_templates`, installed to the upstream paths by the `sonic-image-config` recipe):
 
-- Started at boot (in `generated_services.conf`): hostname-config, banner-config, serial-config, warmboot-finalizer, logrotate-config.
-- Installed but not started at boot: interfaces-config, resolv-config, backend-acl, watchdog-control, tacacs-config (its timer is not enabled either), rsyslog-config (needs rsyslog, which the layer does not have yet), pcie-check, and system-health (needs `healthd` from the sonic-system-health package, which the layer does not have yet). Add them to `generated_services.conf` after their dependencies and behavior have been checked.
+- Started at boot (in `generated_services.conf`): hostname-config, banner-config, serial-config, warmboot-finalizer, logrotate-config, rsyslog-config, system-health. chrony starts with `sonic.target`, monit with `multi-user.target`.
+- Installed but not started at boot: interfaces-config, resolv-config, backend-acl, watchdog-control, tacacs-config (its timer is not enabled either), pcie-check. Add them to `generated_services.conf` after their dependencies and behavior have been checked.
 - Deliberately skipped (for chassis, DPU and dual-ToR systems; the target is a standalone fixed-port switch): midplane-network-npu/dpu, database-chassis, config-chassisdb, config-topology (depends on database-chassis), dash-ha@, mux, macsec@.
-- Not ported: `rsyslog.d/00-sonic.conf` (upstream renders it at build time, and it depends on rsyslog plugins).
+- Not ported: the host sonic-rsyslog-plugin (the part of `00-sonic.conf` that passes bgpd events to eventd).
 
 ### 8.6 Host Service Startup Check
 
 ```bash
-systemctl is-enabled hostname-config banner-config serial-config warmboot-finalizer logrotate-config
-systemctl is-enabled interfaces-config resolv-config backend-acl watchdog-control tacacs-config rsyslog-config pcie-check system-health
+systemctl is-enabled hostname-config banner-config serial-config warmboot-finalizer logrotate-config rsyslog-config system-health
+systemctl is-enabled interfaces-config resolv-config backend-acl watchdog-control tacacs-config pcie-check
 systemctl is-active config-setup determine-reboot-cause process-reboot-cause caclmgrd procdockerstatsd sonic-hostservice
 systemctl is-enabled featured.timer hostcfgd.timer aaastatsd.timer
-systemctl is-active auditd logrotate.timer
+systemctl is-active auditd logrotate.timer rsyslog monit chrony
 systemctl list-timers logrotate.timer --no-pager
 head -n 3 /etc/logrotate.d/rsyslog
 systemctl --failed --no-legend
 ```
 
-Expected: the first line prints `enabled-runtime` for each unit (systemd-sonic-generator creates the enable symlinks under `/run`). The second line prints `disabled`, or `static` for `resolv-config` and `tacacs-config` (their units have no `[Install]` section); both mean that the unit deliberately does not start at boot. The third line prints `active` for each unit; `sonic-hostservice` is `Type=dbus` and is started by `gnmi` or `mgmt-framework`. The fourth line prints `enabled`, `disabled`, `disabled` (section 8.5). `auditd` and `logrotate.timer` are both `active`, and the next run in `list-timers` is less than 10 minutes away. `/etc/logrotate.d/rsyslog` is generated by `logrotate-config` and starts with the upstream comment and `/var/log/mail.info`. `--failed` should not list any of these services.
+Expected: the first line prints `enabled-runtime` for each unit (systemd-sonic-generator creates the enable symlinks under `/run`). The second line prints `disabled`, or `static` for `resolv-config` and `tacacs-config` (their units have no `[Install]` section); both mean that the unit deliberately does not start at boot. The third line prints `active` for each unit; `sonic-hostservice` is `Type=dbus` and is started by `gnmi` or `mgmt-framework`. The fourth line prints `enabled`, `disabled`, `disabled` (section 8.5). `auditd`, `logrotate.timer`, `rsyslog`, `monit` and `chrony` are `active`, and the next run in `list-timers` is less than 10 minutes away. `/etc/logrotate.d/rsyslog` is generated by `logrotate-config` and starts with the upstream comment and `/var/log/mail.info`. `--failed` should not list any of these services.
 
 If `interfaces-config` or `resolv-config` is started manually and the network misbehaves afterwards, check `/etc/resolv.conf` and the interface configuration first.
 
@@ -916,3 +938,88 @@ free -m
 ```
 
 Expected: `docker` neither unpacks a Docker storage nor waits for `network-online.target` when it starts (section 8.5). The first boot after writing the image creates the containers and is slower than later boots.
+
+### 8.9 Logging, Units, System Health, NTP and sFlow
+
+Run these after writing a new image. Section 8.5 describes the differences from upstream.
+
+Logging (section 6):
+
+```bash
+systemctl is-active rsyslog rsyslog-config
+systemctl show -p ExecStart rsyslog | grep -o 'rsyslogd[^;]*'
+ls -l /var/run/rsyslogd.pid /etc/rsyslog.d/00-sonic.conf
+logger -t sonic-test "from host"
+docker exec swss logger -t sonic-test "from swss"
+systemd-cat -t sonic-test echo "from journald"
+sleep 2; grep sonic-test /var/log/syslog
+docker exec swss ls /var/log
+show logging | tail -n 5
+```
+
+Expected: both units are `active`; `ExecStart` is `rsyslogd -n`, and the pid file exists. `/var/log/syslog` has three lines, tagged `sonic-test:`, `swss#sonic-test:` and `sonic-test` (forwarded by journald). `/var/log` in the container has directories such as `supervisor` but no `syslog`. `show logging` prints the last lines of `/var/log/syslog`.
+
+Units and `config reload` (sections 1 and 7):
+
+```bash
+systemctl list-dependencies sonic.target --plain --no-pager | grep -E 'swss|syncd|bgp|teamd|sysmgr|bmp|radv|eventd|dhcp_relay|chrony|featured'
+systemctl show -p TimeoutStopUSec swss syncd teamd
+systemctl cat swss | grep -E '^# |copp-config|TimeoutStopSec'
+ls -l /usr/local/bin/swss.sh /usr/local/bin/syncd.sh /usr/bin/swss.sh
+```
+
+Expected: the dependencies of `sonic.target` include the units above; `TimeoutStopUSec` is `1min 30s`; `systemctl cat swss` shows the unit and two drop-ins (`copp-config.conf` and `sonic-timeout-stop.conf`). `/usr/local/bin/*.sh` are the upstream service scripts, and `/usr/bin/swss.sh` is the container creation script. Test `config reload` as section 7 describes.
+
+pmon and dhcp_relay (section 3.10):
+
+```bash
+docker exec pmon ls -l /usr/local/bin
+docker exec pmon supervisorctl status
+docker exec dhcp_relay supervisorctl status
+```
+
+Expected: `/usr/local/bin` in pmon has symlinks such as `chassisd`, `ledd`, `psud` and `xcvrd`; `supervisor-proc-exit-listener` is `RUNNING`, and no program is `STOPPED Not started` (daemons that `pmon_daemon_control.json` turns off are not listed). When the dhcp_relay FEATURE is enabled, `dhcprelayd` is `RUNNING`.
+
+System health and monit:
+
+```bash
+systemctl is-active monit system-health
+sudo monit summary
+sudo show system-health summary
+sudo show system-health detail
+```
+
+Expected: `monit` and `system-health` are `active`. monit does not check anything during the first 5 minutes after it starts (`start delay 300` in `monitrc`), so `monit summary` shows `Initializing` or `Not monitored`; after that, it shows `Running`, `Accessible` and `Status ok`. `show system-health summary` needs root and shows the state of `Services` and `Hardware`; for `Not OK`, `detail` shows which item it is. The hardware result depends on the PSU, fan and temperature support of the platform API.
+
+NTP (chrony):
+
+```bash
+systemctl is-active chrony systemd-timesyncd
+show ntp
+sudo config ntp add <NTP server IP>
+grep -E '^(server|pool)' /etc/chrony/chrony.conf
+show ntp
+```
+
+Expected: `chrony` is `active`, and `systemd-timesyncd` is `inactive` (it does not start while chrony is installed). Before a server is added, `show ntp` lists no source and the clock is not synchronized. `config ntp add` writes `NTP_SERVER` and restarts chrony; `chrony.conf` then has `server <IP> iburst`, and `show ntp` marks the source `^*` once it is synchronized. Run `config save -y` to keep the setting.
+
+sFlow (FEATURE disabled by default):
+
+```bash
+sudo config feature state sflow enabled
+sleep 15
+docker exec sflow supervisorctl status
+sudo config sflow collector add collector1 <collector IP>
+sudo config sflow enable
+show sflow
+docker exec sflow service hsflowd status
+docker exec sflow cat /etc/hsflowd.auto
+```
+
+Expected: `config feature state` makes featured unmask and start sflow; `sflowmgrd` and `port_index_mapper` are `RUNNING`. After `config sflow enable`, sflowmgrd starts hsflowd with `service hsflowd restart`, `service hsflowd status` reports `running`, and `/etc/hsflowd.auto` lists the collector and sampling settings. Keep this order: while the sflow FEATURE is disabled, featured has masked the unit, and the `systemctl enable sflow` that `config sflow enable` runs fails. On the collector, check with `sflowtool` that counter and flow samples arrive; flow samples need packet sampling support in the SAI, so judge by the samples that actually arrive. Restore afterwards:
+
+```bash
+sudo config sflow disable
+sudo config sflow collector del collector1
+sudo config feature state sflow disabled
+```

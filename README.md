@@ -89,18 +89,18 @@ SONIC_PLATFORM_EXTRA_PACKAGES = "sonic-platform-marvell-rd98dx35xx-cn9131"
 | Directory | Responsibility | Representative recipes |
 | --- | --- | --- |
 | `recipes-core/images` | Extend the host image, select packages and container images, and build the Docker storage into the image | `core-image-base.bbappend` |
-| `recipes-core/sonic-container-services` | Host-side systemd units and wrappers that create, start, wait for, and stop service containers | `database.sh`, `swss.sh`, `syncd.sh`, `snmp.sh`, `bmp.sh` |
+| `recipes-core/sonic-container-services` | Container units rendered from the upstream `*.service.j2` templates, the upstream service scripts (`/usr/local/bin`), and the scripts that create, start and stop each container (`/usr/bin`, the single-ASIC equivalent of upstream `docker_image_ctl.j2`) | `sonic-container-services`, `swss.sh`, `syncd.sh`, `sonic-container-generic.sh` |
 | `recipes-core/systemd-sonic-generator` | Generate systemd service wiring from `/etc/sonic/generated_services.conf` | `systemd-sonic-generator` |
 | `recipes-core/sonic-device-data` | Install the upstream platform and HwSKU files, `/host/machine.conf` and `/etc/sonic/sonic-environment` | `sonic-device-data` |
 | `recipes-core/sonic-config-setup` | Upstream `config-setup`: generate and load `config_db.json` on first boot; list of services enabled at boot | `sonic-config-setup` |
-| `recipes-core/sonic-image-config` | Upstream host configuration services (hostname, banner, serial, logrotate) and host packages such as auditd | `sonic-image-config` |
+| `recipes-core/sonic-image-config` | Upstream `files/image_config` host services and configuration (hostname, banner, serial, rsyslog, logrotate, journald, monit, chrony, system-health) and host packages such as auditd | `sonic-image-config` |
 | `recipes-containers/docker` | `docker.service` settings: upstream dockerd options drop-in, no wait for `network-online.target` | `docker-moby_%.bbappend` |
 | `recipes-docker` | Build SONiC OCI containers and shared container base layers | `docker-database`, `docker-orchagent`, `docker-snmp`, `sonic-base` |
 | `recipes-connectivity` | SONiC switching libraries, daemons, protocol services, and dependencies | `sonic-swss`, `sonic-sairedis`, `sonic-bmp`, `sonic-yang-mgmt` |
-| `recipes-python` | Python SONiC utilities, platform common code, agents, and Python dependencies | `sonic-utilities`, `sonic-platform-common`, `python3-j2cli`, `python3-cryptography_%.bbappend` |
+| `recipes-python` | Python SONiC utilities, platform common code, agents, and Python dependencies | `sonic-utilities`, `sonic-platform-common`, `sonic-system-health`, `python3-j2cli`, `python3-cryptography_%.bbappend` |
 | `recipes-management` | gNMI and management-framework services | `sonic-gnmi`, `sonic-mgmt-framework`, `sonic-mgmt-common` |
 | `recipes-routing`, `recipes-network`, `recipes-daemons` | FRR, sFlow, router advertisement, LLDP and related networking services | `sonic-frr`, `hsflowd`, `lldpd`, `ebtables_%.bbappend` |
-| `recipes-support`, `recipes-extended` | Libraries, the Marvell SAI package, and package adjustments | `sonic-libyang`, `sai-marvell`, `libteam_1.31.bbappend`, Redis append files |
+| `recipes-support`, `recipes-extended` | Libraries, the Marvell SAI package, and package adjustments | `sonic-libyang`, `sai-marvell`, `monit`, `chrony_%.bbappend`, `rsyslog_%.bbappend`, `libteam_1.31.bbappend`, Redis append files |
 | `recipes-kernel` | Kernel configuration and out-of-tree modules required by SONiC and platform services | `linux-yocto_%.bbappend` (`sonic-l2-overlay.cfg`, `sonic-features.cfg`), `mrvl-prestera-mvcpss` |
 
 ## Container Base Layers
@@ -113,13 +113,19 @@ Container recipes use `require` to share package sets and common files. This kee
 
 For example, `docker-snmp` uses the config-engine layer and adds Net-SNMP plus the SONiC SNMP agent; `docker-orchagent` uses the SWSS layer; `docker-syncd-mrvl-prestera` adds the Marvell SAI runtime and SDK dependencies.
 
-The common base installs the upstream-compatible `supervisord.conf`, provides `/usr/local/bin/supervisord` for upstream entrypoints, and makes `/var/log` and `/var/tmp` usable inside containers. This matters because a container does not receive the host's `/var/volatile` tmpfs mounts. The images keep the `.pyc` files that their packages ship, so container programs do not compile their Python modules at every start.
+The common base installs the upstream `dockers/docker-base-bookworm/etc` files (`rsyslog.conf`, `rsyslog.d/supervisor.conf`, `supervisor/supervisord.conf`), provides `/usr/local/bin/supervisord` for upstream entrypoints, and makes `/var/log` and `/var/tmp` usable inside containers. This matters because a container does not receive the host's `/var/volatile` tmpfs mounts. As upstream, the container rsyslog keeps no local log file: it forwards every message to the host rsyslog at `$SYSLOG_TARGET_IP` (127.0.0.1, set when the container is created). `sonic_link_local_bin` links the `/usr/local/bin` paths that upstream templates use (pip installs there) to the `/usr/bin` programs, and `SONIC_PROC_EXIT_LISTENER` is the upstream `supervisor-proc-exit-listener`. The images keep the `.pyc` files that their packages ship, so container programs do not compile their Python modules at every start.
 
 ## Host Service Architecture
 
-`/etc/sonic/generated_services.conf` (from `recipes-core/sonic-config-setup`) lists the units that start at boot: `database`, `config-setup`, `copp-config`, `bgp`, `swss`, `syncd`, `teamd`, `lldp`, `sysmgr`, `snmp`, `bmp`, `pmon`, `eventd`, `dhcp_relay`, `radv`, `gnmi`, `mgmt-framework`, `nat`, `sflow`, and the host configuration services `hostname-config`, `banner-config`, `serial-config`, `warmboot-finalizer` and `logrotate-config`. `systemd-sonic-generator` reads that file, and a platform's `/usr/share/sonic/device/<platform>/services.conf` if present, and creates the enable links and dependencies at boot. Disabled features such as `nat` and `sflow` are masked by `featured` (`featured.timer`, 90 s after boot), as upstream.
+`/etc/sonic/generated_services.conf` (from `recipes-core/sonic-config-setup`) lists the SONiC units: `database`, `config-setup`, `copp-config`, `bgp`, `swss`, `syncd`, `teamd`, `lldp`, `sysmgr`, `snmp`, `bmp`, `pmon`, `eventd`, `dhcp_relay`, `radv`, `gnmi`, `mgmt-framework`, `nat`, `sflow`, and the host services `hostname-config`, `banner-config`, `serial-config`, `warmboot-finalizer`, `logrotate-config`, `rsyslog-config` and `system-health`. `systemd-sonic-generator` reads that file, and a platform's `/usr/share/sonic/device/<platform>/services.conf` if present, and creates the enable links and dependencies at boot from the `[Install]` section of each unit.
 
-The units call host wrappers under `/usr/bin`; these wrappers manage the Docker containers and wait for their readiness. A service being enabled or a container being `Up` does not by itself prove the daemons inside it are healthy; use the checks in [README.os-operations.md](README.os-operations.md).
+The container units are the upstream `files/build_templates/*.service.j2` templates, rendered at build time for a single-ASIC `marvell-prestera` device. As upstream:
+
+- `database` starts with `multi-user.target`; `bgp`, `swss`, `syncd`, `teamd`, `sysmgr`, `bmp`, `eventd`, `dhcp_relay`, `radv` and `nat` start with `sonic.target`, and every container unit is `BindsTo=sonic.target`, so `config reload` stops and restarts them.
+- `lldp`, `snmp`, `pmon`, `gnmi`, `mgmt-framework` and `sflow` have no `[Install]` section. `featured` (started by `featured.timer` 90 s after boot) starts them from the FEATURE table, the delayed ones once port initialization is done, and masks the disabled features such as `nat` and `sflow`.
+- Each unit runs the upstream service script `/usr/local/bin/<service>.sh` (`files/scripts`), which handles warm/fast boot, database flushes and peer services. That script calls `/usr/bin/<service>.sh` to create, start, wait for and stop the container with the upstream `docker_image_ctl.j2` options.
+
+Layer additions to the upstream units: a `TimeoutStopSec=90s` drop-in for every container unit (upstream relies on Debian's 90 s default, which a base image may lower), the `swss.service.d/copp-config.conf` drop-in, and `WantedBy=sonic.target` for `bmp` (the pinned upstream has no bmp FEATURE). A service being enabled or a container being `Up` does not by itself prove the daemons inside it are healthy; use the checks in [README.os-operations.md](README.os-operations.md).
 
 ## Core SONiC Recipe Responsibilities
 
@@ -138,6 +144,9 @@ The recipes below provide the main host/container contracts. Their dependency re
 | `sonic-gnmi`, `sonic-mgmt-common`, `sonic-mgmt-framework` | gNMI/gNOI and REST management services |
 | `sonic-platform-marvell-rd98dx35xx-cn9131`, `mrvl-prestera-mvcpss`, `sai-marvell` | Marvell vendor components: CN9131 platform API, `mvcpss.ko` built from the upstream driver sources, and the Prestera SAI runtime (see [Vendor Components](#vendor-components)) |
 | `sonic-host-services`, `sonic-platform-daemons` | Host-side services (hostcfgd, featured, caclmgrd, sonic-hostservice and others) and platform monitoring daemons |
+| `sonic-system-health`, `monit` | `healthd` and the `health_checker` package (`show system-health`); monit 5.20.0 built as upstream `src/monit` builds it, with the upstream `monitrc` and checkers |
+| `rsyslog`, `chrony` (bbappends) | Host syslog daemon set up as upstream `build_debian.sh` does; chrony with Debian's `chrony.service` and the upstream SONiC override and templates |
+| `hsflowd` | sFlow agent from tag v2.0.51-26 with the upstream patch series, `FEATURES=SONIC` |
 | `python3-j2cli` | Jinja CLI used by SONiC shell scripts; patched for Python 3.12 after removal of `imp` |
 
 ## Container Image Recipes
@@ -156,7 +165,7 @@ The image set in `core-image-base.bbappend` is grouped for image bundling. These
 | `docker-snmp` | `snmpd` and SONiC SNMP subagent |
 | `docker-sonic-bmp` | OpenBMP collector and BMP state/config handling |
 | `docker-dhcp-relay` | DHCP relay |
-| `docker-sflow` | sFlow management/agent |
+| `docker-sflow` | `sflowmgrd` and the hsflowd sFlow agent |
 | `docker-nat` | NAT manager and synchronization |
 | `docker-mux` | MUX/link manager |
 | `docker-router-advertiser` | IPv6 router advertisements |
@@ -195,6 +204,9 @@ With the `qemuarm64` configuration above, every option in both fragments reaches
 - The database container's `/var/run/redis/sonic-db/database_config.json` is runtime output; it is not a persistent configuration file.
 - The OpenBMP collector is a TCP listener (default port 5000). A listening port proves the collector is up; a BMP-speaking BGP router must connect before BMP peer/route data appears.
 - Python 3.12 removed `imp`; `python3-j2cli` carries a compatibility patch so the `j2` command works in the host and container runtime.
+- Logs follow upstream: containers forward to the host rsyslog, which writes `/var/log/syslog` (FRR and teamd to their own files through `rsyslog.d/00-sonic.conf`), and journald forwards to rsyslog. The image excludes poky's `busybox-syslog`. With poky's default `VOLATILE_LOG_DIR = "yes"`, `/var/log` is a symlink to a tmpfs: the logs are in RAM and cleared on reboot, and the upstream on-demand archive cleanup (`du -s /var/log`) does not see the files behind the symlink.
+- As upstream, CONFIG_DB has no NTP server by default; chrony does not synchronize the clock until one is added with `config ntp add <server>` (and saved with `config save`). `systemd-timesyncd` does not start while chrony is installed, and chrony conflicts with the `ntp` package.
+- monit (AGPL-3.0) is part of the host image, as upstream; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Project Status and Attribution
 

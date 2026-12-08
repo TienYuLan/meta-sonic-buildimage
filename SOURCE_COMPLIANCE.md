@@ -22,6 +22,13 @@ headers. If a component is obtained from an external URL, retain the URL,
 revision/checksum, and any local patches needed to recreate the distributed
 binary.
 
+monit is licensed under AGPL-3.0 with an OpenSSL linking exception. Provide
+its corresponding source with binary images: the Debian packaging repository
+revision, the upstream SONiC patches from `src/monit/patch`, and the Debian
+patches that the recipe applies. AGPL section 13 also applies when a modified
+monit is offered to users over a network; this layer configures only the local
+UNIX socket interface of monit (`set httpd unixsocket`).
+
 This repository contains recipes and selected source snapshots; it is not a
 complete mirror of every source package fetched by BitBake. A binary release
 must therefore include a source archive or a written source-offer process that
@@ -44,3 +51,10 @@ This repository does not include that binary. `sonic-sairedis` and
 `sonic-swss` depend on it, so default builds contain it too. Users must obtain
 it from an authorized source and independently confirm the Marvell terms
 before redistribution or deployment.
+
+The `hsflowd` recipe is marked `CLOSED`: host-sflow is distributed under the
+InMon sFlow License agreement, which grants a royalty-free license to use,
+modify and distribute the software under conditions such as compliance with
+the sFlow specifications and the trademark terms. It is part of the
+`docker-sflow` image, which default builds include. Review the agreement
+before distributing an image that contains it.

@@ -19,6 +19,9 @@ are provided as a review aid; component-specific files remain authoritative.
 | Yocto/OpenEmbedded | https://www.yoctoproject.org/ | Component-specific licenses |
 | Marvell Prestera driver (`mvcpss.ko`) | https://github.com/Marvell-switching/mrvl-prestera, through the `sonic-buildimage` submodule | Marvell multi-license headers; built under the GPL-2.0 option |
 | Marvell SAI packages | https://github.com/Marvell-switching/sonic-marvell-binaries | Proprietary and restricted; not included in this repository |
+| monit | https://mmonit.com/monit/, built from the Debian packaging repository https://salsa.debian.org/sk-guest/monit.git (tag `debian/1%5.20.0-6`), as upstream SONiC does | AGPL-3.0 with an OpenSSL linking exception |
+| Host sFlow agent (`hsflowd`) | https://github.com/sflow/host-sflow (tag `v2.0.51-26`) | InMon sFlow License agreement (http://www.inmon.com/technology/sflowlicense.txt); not an OSI license, so the recipe sets `LICENSE = "CLOSED"` |
+| Debian chrony packaging (`recipes-support/chrony/files/chrony.service`, `chrony.default`) | https://salsa.debian.org/debian/chrony (tag `debian/4.3-2+deb12u1`) | GPL-2 (the Debian `debian/*` files) |
 
 Recipes also read scripts, templates, patches and platform files from a local
 checkout of https://github.com/sonic-net/sonic-buildimage at the commit in
