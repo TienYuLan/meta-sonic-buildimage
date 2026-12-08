@@ -59,7 +59,7 @@ SRC_URI += " \
     file://snmpd.conf.j2 \
     file://sysDescription.j2 \
     file://critical_processes \
-    file://supervisor-proc-exit-listener \
+    file://${SONIC_PROC_EXIT_LISTENER} \
 "
 
 # =========================================================
@@ -76,7 +76,7 @@ install_snmp_files() {
     install -m 0755 ${SRC_DIR}/docker-snmp-init.sh ${IMAGE_ROOTFS}/usr/bin/
     install -m 0755 ${SRC_DIR}/start.sh ${IMAGE_ROOTFS}/usr/bin/
     install -m 0755 ${SRC_DIR}/snmp_yml_to_configdb.py ${IMAGE_ROOTFS}/usr/bin/
-    install -m 0755 ${SRC_DIR}/supervisor-proc-exit-listener ${IMAGE_ROOTFS}/usr/bin/
+    install -m 0755 ${SONIC_PROC_EXIT_LISTENER} ${IMAGE_ROOTFS}/usr/bin/
 
     install -m 0644 ${SRC_DIR}/critical_processes ${IMAGE_ROOTFS}/etc/supervisor/
     install -m 0644 ${SRC_DIR}/supervisord.conf.j2 ${IMAGE_ROOTFS}/usr/share/sonic/templates/

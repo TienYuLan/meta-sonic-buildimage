@@ -40,8 +40,13 @@ IMAGE_INSTALL += " \
 "
 
 # =========================================================
-# Files to inject into the container rootfs
+# Files to inject into the container rootfs: upstream dockers/docker-dhcp-relay
+# as Dockerfile.j2 copies it, and the supervisor-proc-exit-listener of
+# rules/docker-dhcp-relay.mk.
+# Listed in SRC_URI so that their checksums are part of the task signatures.
 # =========================================================
+SONIC_DHCP_RELAY_DIR = "${SONIC_UPSTREAM_DIR}/dockers/docker-dhcp-relay"
+FILESEXTRAPATHS:prepend := "${SONIC_UPSTREAM_DIR}/dockers/docker-dhcp-relay:"
 SRC_URI += " \
     file://docker_init.sh \
     file://start.sh \
@@ -53,7 +58,8 @@ SRC_URI += " \
     file://dhcpv6-relay.agents.j2 \
     file://dhcp-relay.monitors.j2 \
     file://critical_processes \
-    file://cli/ \
+    file://cli \
+    file://${SONIC_PROC_EXIT_LISTENER} \
 "
 
 # =========================================================
@@ -62,7 +68,7 @@ SRC_URI += " \
 ROOTFS_POSTPROCESS_COMMAND += "install_dhcprelay_files;"
 
 install_dhcprelay_files() {
-    SRC_DIR="${THISDIR}/files"
+    SRC_DIR="${SONIC_DHCP_RELAY_DIR}"
 
     install -d ${IMAGE_ROOTFS}/usr/bin
     install -d ${IMAGE_ROOTFS}/usr/share/sonic/templates
@@ -71,6 +77,7 @@ install_dhcprelay_files() {
 
     install -m 0755 ${SRC_DIR}/docker_init.sh ${IMAGE_ROOTFS}/usr/bin/
     install -m 0755 ${SRC_DIR}/start.sh ${IMAGE_ROOTFS}/usr/bin/
+    install -m 0755 ${SONIC_PROC_EXIT_LISTENER} ${IMAGE_ROOTFS}/usr/bin/
 
     install -m 0644 ${SRC_DIR}/docker-dhcp-relay.supervisord.conf.j2 ${IMAGE_ROOTFS}/usr/share/sonic/templates/
     install -m 0644 ${SRC_DIR}/port-name-alias-map.txt.j2 ${IMAGE_ROOTFS}/usr/share/sonic/templates/
@@ -82,4 +89,7 @@ install_dhcprelay_files() {
 
     install -m 0644 ${SRC_DIR}/critical_processes ${IMAGE_ROOTFS}/etc/supervisor/
     cp -r ${SRC_DIR}/cli/* ${IMAGE_ROOTFS}/cli/
+
+    # The supervisord templates run dhcprelayd from /usr/local/bin.
+    sonic_link_local_bin ${SRC_DIR}/*.j2
 }

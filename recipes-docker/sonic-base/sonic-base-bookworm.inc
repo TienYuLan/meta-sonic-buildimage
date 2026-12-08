@@ -74,6 +74,27 @@ install_base_files() {
     install -m 0644 ${SONIC_BASE_FILES_DIR}/supervisor/supervisord.conf ${IMAGE_ROOTFS}/etc/supervisor/supervisord.conf
 }
 
+# Upstream adds files/scripts/supervisor-proc-exit-listener to the containers
+# through $(DOCKER_*)_FILES. A recipe that installs it also lists it in SRC_URI.
+SONIC_PROC_EXIT_LISTENER = "${SONIC_UPSTREAM_DIR}/files/scripts/supervisor-proc-exit-listener"
+
+# Upstream pip-installs the SONiC Python packages in the containers, so their
+# console scripts are in /usr/local/bin. Link each /usr/local/bin/<name> that
+# the given files reference to ${bindir}/<name>.
+sonic_link_local_bin() {
+    for path in $(grep -h -o '/usr/local/bin/[A-Za-z0-9_.-]*' "$@" | sort -u); do
+        if [ -L ${IMAGE_ROOTFS}$path ] || [ -e ${IMAGE_ROOTFS}$path ]; then
+            continue
+        fi
+        name=$(basename $path)
+        if [ ! -x ${IMAGE_ROOTFS}${bindir}/$name ]; then
+            bbfatal "$path: ${bindir}/$name is not in the image"
+        fi
+        install -d ${IMAGE_ROOTFS}/usr/local/bin
+        ln -s ${bindir}/$name ${IMAGE_ROOTFS}$path
+    done
+}
+
 rootfs_fixup_var_volatile() {
     # Nothing mounts /var/volatile in a container and empty_var_volatile wipes it, so use real dirs like Debian.
     for d in log tmp; do

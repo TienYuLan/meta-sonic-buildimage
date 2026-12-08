@@ -40,6 +40,9 @@ IMAGE_INSTALL += " \
     glibc-utils \
 "
 
+# Listed so that its checksum is part of the task signatures.
+SRC_URI += "file://${SONIC_PROC_EXIT_LISTENER}"
+
 # =========================================================
 # Post-process: install files into the container rootfs
 # =========================================================
@@ -55,7 +58,7 @@ install_bmp_files() {
     install -d ${IMAGE_ROOTFS}/usr/local/bin
 
     install -m 0755 ${SRC_DIR}/bmp.sh ${IMAGE_ROOTFS}/usr/bin/
-    install -m 0755 ${SRC_DIR}/supervisor-proc-exit-listener ${IMAGE_ROOTFS}/usr/bin/
+    install -m 0755 ${SONIC_PROC_EXIT_LISTENER} ${IMAGE_ROOTFS}/usr/bin/
 
     install -m 0644 ${SRC_DIR}/critical_processes ${IMAGE_ROOTFS}/etc/supervisor/
     ln -sf /usr/bin/bmpcfgd ${IMAGE_ROOTFS}/usr/local/bin/bmpcfgd
