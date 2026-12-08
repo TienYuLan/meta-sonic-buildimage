@@ -1,4 +1,6 @@
-require ../sonic-config-engine/sonic-config-engine-bookworm.inc
+# Upstream builds docker-sflow FROM docker-swss-layer-bookworm, which
+# provides sflowmgrd (sonic-swss).
+require ../sonic-swss-layer/sonic-swss-layer.inc
 
 SUMMARY = "SONiC sflow container image"
 DESCRIPTION = "OCI container image for SONiC sFlow agent"
@@ -35,19 +37,30 @@ IMAGE_INSTALL += " \
     sflowtool \
     psample \
     python3-swsscommon \
+    dmidecode \
+    libmnl \
+    init-system-helpers-service \
 "
+# dmidecode and libmnl: the packages upstream Dockerfile.j2 apt-installs.
+# init-system-helpers-service: Debian's service script; sflowmgrd runs
+# "service hsflowd restart|stop".
 # sonic-utilities intentionally omitted: only sflowmgrd and
 # port_index_mapper.py run here; neither uses any sonic-utilities script and
 # there is no /cli plugin directory.
 
 # =========================================================
-# Files to inject into the container rootfs
+# Files to inject into the container rootfs: upstream dockers/docker-sflow as
+# Dockerfile.j2 copies it, and the supervisor-proc-exit-listener of
+# rules/docker-sflow.mk.
+# Listed in SRC_URI so that their checksums are part of the task signatures.
 # =========================================================
+SONIC_SFLOW_DIR = "${SONIC_UPSTREAM_DIR}/dockers/docker-sflow"
+FILESEXTRAPATHS:prepend := "${SONIC_UPSTREAM_DIR}/dockers/docker-sflow:"
 SRC_URI += " \
     file://supervisord.conf \
     file://critical_processes \
     file://port_index_mapper.py \
-    file://supervisor-proc-exit-listener \
+    file://${SONIC_PROC_EXIT_LISTENER} \
 "
 
 # =========================================================
@@ -56,15 +69,23 @@ SRC_URI += " \
 ROOTFS_POSTPROCESS_COMMAND += " install_sflow_files ; "
 
 install_sflow_files() {
-    SRC_DIR="${THISDIR}/files"
+    SRC_DIR="${SONIC_SFLOW_DIR}"
 
     install -d ${IMAGE_ROOTFS}/usr/bin
     install -d ${IMAGE_ROOTFS}/etc/supervisor/conf.d
-    install -d ${IMAGE_ROOTFS}/etc/supervisor
 
     install -m 0755 ${SRC_DIR}/port_index_mapper.py ${IMAGE_ROOTFS}/usr/bin/
-    install -m 0755 ${SRC_DIR}/supervisor-proc-exit-listener ${IMAGE_ROOTFS}/usr/bin/
+    install -m 0755 ${SONIC_PROC_EXIT_LISTENER} ${IMAGE_ROOTFS}/usr/bin/
 
     install -m 0644 ${SRC_DIR}/supervisord.conf ${IMAGE_ROOTFS}/etc/supervisor/conf.d/
     install -m 0644 ${SRC_DIR}/critical_processes ${IMAGE_ROOTFS}/etc/supervisor/
+
+    # Upstream sets DAEMON_ARGS="-c /var/log/hsflowd.crash" in the Debian init
+    # script. The generic init script installed here has no DAEMON_ARGS, so
+    # add the argument to both of its hsflowd command lines.
+    initscript=${IMAGE_ROOTFS}${sysconfdir}/init.d/hsflowd
+    sed -i 's#su - root -c "$EXECPREFIX/$1#& -c /var/log/hsflowd.crash#' $initscript
+    if [ "$(grep -c -- '-c /var/log/hsflowd.crash' $initscript)" != 2 ]; then
+        bbfatal "$initscript: the crash file argument was not added to both command lines"
+    fi
 }
