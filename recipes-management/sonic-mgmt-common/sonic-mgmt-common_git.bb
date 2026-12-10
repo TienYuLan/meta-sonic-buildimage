@@ -61,22 +61,22 @@ EOF_DUMMY
     oe_runmake DESTDIR=${D}
 }
 
+# Same layout as upstream debian/sonic-mgmt-common.install. translib loads the
+# YANG files listed in /usr/models/yang/models_list, and CVL loads its schema
+# from CVL_SCHEMA_PATH=/usr/sbin/schema (rest-server.sh, gnmi-native.sh).
 do_install() {
-    install -d ${D}${libdir}
-    install -d ${D}${includedir}
-    install -d ${D}/usr/models/yang
-
-    find ${S} -name "*.so*" -exec install -m 0755 {} ${D}${libdir}/ \;
-    find ${S} -name "*.a" -exec install -m 0644 {} ${D}${libdir}/ \;
-    find ${S} -name "*.h" -exec cp --parents {} ${D}${includedir}/ \; 2>/dev/null || true
-
-    if [ -d "${S}/models/yang" ]; then
-        cp -r ${S}/models/yang/* ${D}/usr/models/yang/
-    fi
-
-    find ${D} -type d -empty -delete
+    install -d ${D}/usr/models/yang ${D}${sbindir}/schema
+    install -m 0644 ${S}/build/yang/*.yang \
+                    ${S}/build/yang/common/*.yang \
+                    ${S}/build/yang/extensions/*.yang \
+                    ${S}/build/yang/sonic/*.yang \
+                    ${S}/build/yang/sonic/common/*.yang \
+                    ${S}/build/yang/annotations/*.yang \
+                    ${S}/build/transformer/models_list \
+                    ${S}/models/yang/version.xml \
+                    ${D}/usr/models/yang/
+    install -m 0644 ${S}/build/cvl/schema/* ${D}${sbindir}/schema/
+    install -m 0644 ${S}/cvl/conf/cvl_cfg.json ${D}${sbindir}/
 }
 
-FILES:${PN} += "/usr/models/yang ${libdir} ${includedir}"
-
-INSANE_SKIP:${PN} += "installed-vs-shipped"
+FILES:${PN} += "/usr/models/yang"

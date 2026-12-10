@@ -40,6 +40,8 @@ DEPENDS += " \
 "
 
 RDEPENDS:${PN} += "python3-core"
+# /usr/sbin/cli/clish_start
+RDEPENDS:${PN} += "bash"
 
 inherit go pkgconfig python3native autotools
 
@@ -170,53 +172,27 @@ do_compile() {
         python_LIBS="-L${STAGING_LIBDIR} -lpython3.12"
 }
 
+# Same layout as upstream debian/sonic-mgmt-framework.install. rest-server.sh
+# runs /usr/sbin/rest_server and /usr/sbin/generate_cert, rest_server serves
+# the Swagger UI from /etc/rest_server/ui, and the host sonic-cli wrapper runs
+# /usr/sbin/cli/clish_start, which loads klish from /usr/sbin/cli/.libs.
 do_install() {
-    install -d ${D}${bindir}
-    install -d ${D}${libdir}
-    install -d ${D}${datadir}/sonic/cli
-
-    # 2. Install executables (Binaries & Python Scripts)
-    # Find C/C++ executables
-    find ${S} -name "rest_server" -type f -executable -exec install -m 0755 {} ${D}${bindir}/ \; || true
-    find ${S} -type f \( -name "clish" -o -name "sigexec" -o -name "sonic-cli" \) -executable -exec install -m 0755 {} ${D}${bindir}/ \; || true
-    
-    # Find all sonic-cli Python utility scripts
-    find ${S} -name "*.py" -type f -exec install -m 0755 {} ${D}${bindir}/ \; || true
-
-    # Find certificate generation scripts
-    find ${S} -name "generate_cert" -type f -exec install -m 0755 {} ${D}${bindir}/ \; || true
-
-    # 3. Install dynamic libraries (Libraries)
-    find ${S} -name "*.so*" \( -type f -o -type l \) | while read -r libfile; do
-        cp -d "$libfile" ${D}${libdir}/
-    done
-    if ls ${D}${libdir}/*.so* >/dev/null 2>&1; then
-        chmod 0755 ${D}${libdir}/*.so* || true
-    fi
-
-    # 4. Install configuration and data files (XMLs & Templates)
-    # Find all CLI XML definition files
-    find ${S} -name "*.xml" -type f -exec install -m 0644 {} ${D}${datadir}/sonic/cli/ \; || true
-
-    # Copy Render Templates and auxiliary scripts directories
-    # Use 'find' to locate the 'cli' directory path, then copy its subdirectories
-    CLI_DIR=$(find ${S} -type d -name "cli" -path "*/build/cli" | head -n 1)
-    if [ -n "$CLI_DIR" ]; then
-        cp -r ${CLI_DIR}/render-templates ${D}${datadir}/sonic/cli/
-        cp -r ${CLI_DIR}/scripts ${D}${datadir}/sonic/cli/
-        cp -r ${CLI_DIR}/cli-macro ${D}${datadir}/sonic/cli/
-    fi
-
-    sed -i 's|^#!/usr/bin/python$|#!/usr/bin/python3|g' ${D}${bindir}/*.py || true
-    sed -i 's|^#!/usr/bin/env python$|#!/usr/bin/env python3|g' ${D}${bindir}/*.py || true
+    install -d ${D}${sbindir} ${D}${sysconfdir}/rest_server
+    install -m 0755 ${S}/build/rest_server/rest_server \
+                    ${S}/build/rest_server/generate_cert ${D}${sbindir}/
+    cp -R --no-preserve=ownership ${S}/build/rest_server/dist/ui ${D}${sysconfdir}/rest_server/
+    cp -R --no-preserve=ownership ${S}/build/cli ${D}${sbindir}/
+    # Static klish archives are only build artifacts.
+    find ${D}${sbindir}/cli -name '*.a' -delete
+    find ${D}${sbindir}/cli -name '*.py' -exec sed -i \
+        -e '1s|^#!/usr/bin/python$|#!/usr/bin/python3|' \
+        -e '1s|^#!/usr/bin/env python$|#!/usr/bin/env python3|' {} +
 }
 
-FILES:${PN} += " \
-    ${bindir}/* \
-    ${libdir}/*.so* \
-    ${datadir}/sonic/cli/* \
-"
+FILES:${PN} += "${sysconfdir}/rest_server"
+FILES:${PN}-dbg += "${sbindir}/cli/.debug ${sbindir}/cli/.libs/.debug"
 
-INSANE_SKIP:${PN} += "dev-so"
+# klish's shared libraries stay in /usr/sbin/cli/.libs as upstream.
+INSANE_SKIP:${PN} += "dev-so libdir"
+INSANE_SKIP:${PN}-dbg += "libdir"
 INSANE_SKIP:${PN} += "buildpaths"
-INSANE_SKIP:${PN} += "installed-vs-shipped"
