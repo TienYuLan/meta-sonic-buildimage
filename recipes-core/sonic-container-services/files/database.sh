@@ -87,12 +87,6 @@ postStartAction() {
         $SONIC_DB_CLI CONFIG_DB SET "CONFIG_DB_INITIALIZED" "1" || true
         log_info "CONFIG_DB_INITIALIZED set to 1."
     fi
-
-    if [ -x /usr/bin/sonic-db-init.sh ]; then
-        /usr/bin/sonic-db-init.sh || log_info "WARN: sonic-db-init.sh failed"
-    else
-        $SONIC_DB_CLI APPL_DB SET "APPL_DB_INITIALIZED" "1" >/dev/null 2>&1 || true
-    fi
 }
 
 link_namespace() {

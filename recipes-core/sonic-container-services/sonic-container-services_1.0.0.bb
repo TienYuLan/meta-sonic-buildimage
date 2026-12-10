@@ -43,7 +43,6 @@ SRC_URI = " \
     file://database.sh \
     file://copp-config.sh \
     file://bgp.sh \
-    file://sonic-db-init.sh \
     file://swss.sh \
     file://syncd.sh \
     file://teamd.sh \
@@ -141,7 +140,6 @@ do_install() {
     install -m 0755 ${WORKDIR}/database.sh ${D}${bindir}/database.sh
     install -m 0755 ${WORKDIR}/copp-config.sh ${D}${bindir}/copp-config.sh
     install -m 0755 ${WORKDIR}/bgp.sh ${D}${bindir}/bgp.sh
-    install -m 0755 ${WORKDIR}/sonic-db-init.sh ${D}${bindir}/sonic-db-init.sh
     install -m 0755 ${WORKDIR}/swss.sh ${D}${bindir}/swss.sh
     install -m 0755 ${WORKDIR}/syncd.sh ${D}${bindir}/syncd.sh
     install -m 0755 ${WORKDIR}/teamd.sh ${D}${bindir}/teamd.sh
@@ -189,7 +187,6 @@ FILES:${PN} += " \
     ${bindir}/database.sh \
     ${bindir}/copp-config.sh \
     ${bindir}/bgp.sh \
-    ${bindir}/sonic-db-init.sh \
     ${bindir}/swss.sh \
     ${bindir}/syncd.sh \
     ${bindir}/teamd.sh \
