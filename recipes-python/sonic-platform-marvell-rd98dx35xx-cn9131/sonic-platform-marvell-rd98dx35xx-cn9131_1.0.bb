@@ -15,6 +15,7 @@ SRC_URI = " \
     file://sonic_platform/sfp_event.py \
     file://sonic_platform/utils.py \
     file://sonic_platform/watchdog.py \
+    file://0001-chassis-add-the-system-LED-methods.patch \
     file://scripts/rd98dx35xx-cn9131-init.sh \
     file://service/rd98dx35xx-cn9131-init.service \
     file://utils/get-base-mac.py \

@@ -1,0 +1,39 @@
+Subject: [PATCH] chassis: add the system LED methods
+
+"show system-health summary" and "detail" call Chassis.initizalize_system_led()
+and Chassis.get_status_led(), and healthd calls set_status_led() on every
+check. ChassisBase does not define the first and raises NotImplementedError
+for the others, so on this platform the command fails with
+"AttributeError: 'Chassis' object has no attribute 'initizalize_system_led'"
+and healthd prints "chassis.set_status_led is not implemented" on every check.
+
+The platform API does not control a system status LED on this board. Report
+the LED as N/A, as several upstream platforms without one do (Nokia
+ixr7220h5-32d, Ragile, Tencent).
+
+Upstream-Status: Pending
+---
+--- a/sonic_platform/chassis.py
++++ b/sonic_platform/chassis.py
+@@ -213,6 +213,21 @@
+ 
+         return self._watchdog
+ 
++    ##############################################
++    # System LED methods
++    ##############################################
++
++    # The platform API does not control a system status LED on this board.
++    # "show system-health" calls these, as on platforms that have one.
++    def initizalize_system_led(self):
++        return True
++
++    def set_status_led(self, color):
++        return False
++
++    def get_status_led(self):
++        return 'N/A'
++
+     def get_change_event(self, timeout=0):
+         """
+         Returns a nested dictionary containing all devices which have
