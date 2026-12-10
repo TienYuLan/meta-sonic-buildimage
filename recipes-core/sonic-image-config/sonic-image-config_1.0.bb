@@ -40,6 +40,7 @@ SRC_URI = " \
     file://monit/conf.d/sonic-host \
     file://monit/container_checker \
     file://monit/memory_checker \
+    file://0001-memory_checker-read-the-cgroup-v2-memory-files.patch \
     file://monit/restart_service \
     file://monit/arp_update_checker \
     file://monit/control_plane_drop_check \
