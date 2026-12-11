@@ -1,0 +1,28 @@
+Subject: [PATCH] service: keep the init service active after it exits
+
+rd98dx35xx-cn9131-init.sh writes the switch MAC address into profile.ini and
+exits. The unit has the default Type=simple and no RemainAfterExit, so the
+service then goes "inactive (dead)". The system-health sysmonitor counts
+every service enabled in multi-user.target.wants, and reports this one as
+"Down" with the reason "Inactive". The system therefore never becomes ready:
+STATE_DB has no SYSTEM_READY|SYSTEM_STATE Status=UP,
+"show system-health sysready-status" prints "System is not ready", and
+hsflowd in the sflow container waits for its 180 second waitReady timeout
+after every start before it applies the sFlow configuration.
+
+Add RemainAfterExit=yes. The sysready change (#8889) did the same for
+determine-reboot-cause.service, and most platform init services already set
+it.
+
+Upstream-Status: Pending
+---
+--- a/service/rd98dx35xx-cn9131-init.service
++++ b/service/rd98dx35xx-cn9131-init.service
+@@ -5,6 +5,7 @@
+ 
+ [Service]
+ ExecStart=/usr/local/bin/rd98dx35xx-cn9131-init.sh
++RemainAfterExit=yes
+ StandardOutput=tty
+ 
+ [Install]
